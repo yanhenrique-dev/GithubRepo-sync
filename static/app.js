@@ -196,14 +196,37 @@ function renderLastCheck() {
   dom.lastCheck.title = `Última consulta ao GitHub: ${new Date(max).toLocaleString("pt-BR")}`;
 }
 
-/* ------------------------------------------------------- estado de uma row */
+/* ==========================================================================
+   CAMADA A — núcleo puro: formatação, classificação e seleção.
+   Sem document, sem fetch. Tudo parametrizado por (rows, filter, query) com
+   defaults lendo state, para manter as assinaturas dos chamadores e dos testes.
+   ========================================================================== */
+
+/* Fonte única de classificação. statusInfo, countRows e isAttentionRow derivam
+   daqui — antes a mesma regra vivia em 7 lugares e os cards podiam divergir da
+   tabela (linhas não mapeadas eram contadas como "atualizáveis"). */
+function classifyRow(row) {
+  if (row.error) {
+    return { tone: "danger", label: "Erro", detail: "Revisar atividade", isAttention: true, isBehind: false, isReady: false };
+  }
+  if (!row.mapped) {
+    return { tone: "neutral", label: "Sem dono", detail: "Mapear repositório", isAttention: true, isBehind: false, isReady: false };
+  }
+  if (row.behind === true && !row.local_sha) {
+    return { tone: "info", label: "Nunca sincronizado", detail: "Atualizar agora", isAttention: false, isBehind: true, isReady: false };
+  }
+  if (row.behind === true) {
+    return { tone: "warning", label: "Atualizar", detail: "Commit remoto", isAttention: false, isBehind: true, isReady: false };
+  }
+  if (row.behind === false) {
+    return { tone: "success", label: "Em dia", detail: "Commit verificado", isAttention: false, isBehind: false, isReady: true };
+  }
+  return { tone: "neutral", label: "Aguardando check", detail: "Comparar com GitHub", isAttention: false, isBehind: false, isReady: false };
+}
+
 function statusInfo(row) {
-  if (row.error) return { tone: "danger", label: "Erro", detail: "Revisar atividade" };
-  if (!row.mapped) return { tone: "neutral", label: "Sem dono", detail: "Mapear repositório" };
-  if (row.behind === true && !row.local_sha) return { tone: "info", label: "Nunca sincronizado", detail: "Atualizar agora" };
-  if (row.behind === true) return { tone: "warning", label: "Atualizar", detail: "Commit remoto" };
-  if (row.behind === false) return { tone: "success", label: "Em dia", detail: "Commit verificado" };
-  return { tone: "neutral", label: "Aguardando check", detail: "Comparar com GitHub" };
+  const kind = classifyRow(row);
+  return { tone: kind.tone, label: kind.label, detail: kind.detail };
 }
 
 function initials(row) {
@@ -225,16 +248,22 @@ function artifactLabel(row) {
   return values.length ? values.join(" + ") : "sem artefato";
 }
 
-function countRows() {
-  // Um passe só. Antes eram 5 .filter() completos sobre state.rows, todo render,
-  // e o resultado era jogado fora por quem só precisa dos totais.
-  const counts = { all: state.rows.length, behind: 0, ready: 0, unmapped: 0, error: 0 };
-  for (const row of state.rows) {
-    if (row.behind === true) counts.behind += 1;
-    else if (row.behind === false) counts.ready += 1;
+/* Cálculo puro e pintura separados: o mesmo totals serve para os cards e para
+   o botão "Atualizar pendentes", sem escrever no DOM escondido dentro da conta. */
+function computeCounts(rows = state.rows) {
+  const counts = { all: rows.length, behind: 0, ready: 0, unmapped: 0, error: 0, attention: 0 };
+  for (const row of rows) {
+    const kind = classifyRow(row);
+    if (kind.isAttention) counts.attention += 1;
     if (!row.mapped) counts.unmapped += 1;
     if (row.error) counts.error += 1;
+    if (kind.isBehind) counts.behind += 1;
+    if (kind.isReady) counts.ready += 1;
   }
+  return counts;
+}
+
+function paintCounts(counts) {
   $("nav-count").textContent = String(counts.all);
   $("c-all").textContent = String(counts.all);
   $("c-behind").textContent = String(counts.behind);
@@ -242,33 +271,41 @@ function countRows() {
   $("sum-total").textContent = String(counts.all);
   $("sum-ready").textContent = String(counts.ready);
   $("sum-behind").textContent = String(counts.behind);
-  $("sum-attention").textContent = String(counts.unmapped + counts.error);
+  $("sum-attention").textContent = String(counts.attention);
+}
+
+function countRows(rows = state.rows) {
+  const counts = computeCounts(rows);
+  paintCounts(counts);
   return counts;
 }
 
 /* Fila de revisão = sem vínculo OU com erro (os dois pedem ação). Busca vale
    para as duas zonas; o filtro segmented só filtra a tabela. */
 function isAttentionRow(row) {
-  return !row.mapped || Boolean(row.error);
+  return classifyRow(row).isAttention;
 }
 
-function matchQuery(row) {
-  const query = state.query.trim().toLowerCase();
-  if (!query) return true;
+function matchQuery(row, query = state.query) {
+  const term = String(query || "").trim().toLowerCase();
+  if (!term) return true;
   const haystack = `${row.name || ""} ${row.owner || ""} ${row.repo || ""} ${row.github_url || ""}`.toLowerCase();
-  return haystack.includes(query);
+  return haystack.includes(term);
 }
 
-function visibleRows() {
-  const test = FILTER_INFO[state.filter]?.test ?? FILTER_INFO.all.test;
-  return state.rows.filter((row) => !isAttentionRow(row) && test(row) && matchQuery(row));
+function visibleRows(rows = state.rows, filter = state.filter, query = state.query) {
+  const test = FILTER_INFO[filter]?.test ?? FILTER_INFO.all.test;
+  return rows.filter((row) => !isAttentionRow(row) && test(row) && matchQuery(row, query));
 }
 
-function queueRows() {
-  return state.rows.filter((row) => isAttentionRow(row) && matchQuery(row));
+function queueRows(rows = state.rows, query = state.query) {
+  return rows.filter((row) => isAttentionRow(row) && matchQuery(row, query));
 }
 
-/* ------------------------------------------------------------------ render */
+/* ==========================================================================
+   CAMADA B — view model: transforma estado em HTML. Nenhuma função aqui toca
+   no DOM; os literais de markup são contrato dos testes e do CSS.
+   ========================================================================== */
 function renderIdentityCell(row, rowIndex) {
   const remoteName = row.owner && row.repo ? `${row.owner}/${row.repo}` : row.github_url || "GitHub";
   const note = row.error
@@ -581,6 +618,11 @@ function renderProgress(row, index) {
   if (!renderRowInPlace(row, index)) render();
 }
 
+/* ==========================================================================
+   CAMADA D — adaptador DOM: tudo que fala com document/window/localStorage.
+   `render()` é o orquestrador público; `renderUnsafe()` só costura captura de
+   foco/drafts → view model → aplicação no DOM.
+   ========================================================================== */
 function render() {
   // I5: error boundary — um row com formato inesperado do servidor derrubava
   // a app inteira sem feedback. Agora a falha vira mensagem, não tela morta.
@@ -614,18 +656,32 @@ function renderQueue(queued, order) {
     .join("");
 }
 
-function renderUnsafe() {
-  const focus = focusedRepoAction();
-  const drafts = captureUrlDrafts();
+/* Fronteira B→D: cálculo puro do que será pintado (extraído de renderUnsafe). */
+function computeViewModel() {
   const rows = visibleRows();
   const queued = queueRows();
-  const counts = countRows();
+  const counts = computeCounts();
   const order = new Map();
   state.rows.forEach((row, rowIndex) => {
     if (!order.has(row)) order.set(row, rowIndex);
   });
 
-  dom.count.textContent = `${rows.length} de ${state.rows.length}`;
+  let html;
+  if (state.busy && !state.rows.length && state.scanning) {
+    html = renderLoading();
+  } else if (rows.length) {
+    html = rows.map((row) => renderRow(row, order.get(row) ?? -1)).join("");
+  } else if (queued.length) {
+    html = renderQueueNote();
+  } else {
+    html = renderEmpty();
+  }
+  return { rows, queued, counts, order, html };
+}
+
+function applyViewModel(view) {
+  paintCounts(view.counts);
+  dom.count.textContent = `${view.rows.length} de ${state.rows.length}`;
   dom.pathCaption.textContent = state.base || "Nenhuma pasta";
   renderLastCheck();
   if (dom.search.value !== state.query) dom.search.value = state.query;
@@ -638,25 +694,22 @@ function renderUnsafe() {
   syncFilterTabIndex();
   paintSteps();
 
-  let html;
-  if (state.busy && !state.rows.length && state.scanning) {
-    html = renderLoading();
-  } else if (rows.length) {
-    html = rows.map((row) => renderRow(row, order.get(row) ?? -1)).join("");
-  } else if (queued.length) {
-    html = renderQueueNote();
-  } else {
-    html = renderEmpty();
-  }
+  renderQueue(view.queued, view.order);
+  dom.repoList.innerHTML = view.html;
 
-  renderQueue(queued, order);
-  dom.repoList.innerHTML = html;
+  dom.btnAll.disabled = state.busy || !state.base || view.counts.behind === 0;
+  const allLabel = $("btn-all-label");
+  if (allLabel) {
+    allLabel.textContent = view.counts.behind > 0 ? `Atualizar pendentes (${view.counts.behind})` : "Atualizar pendentes";
+  }
+}
+
+function renderUnsafe() {
+  const focus = focusedRepoAction();
+  const drafts = captureUrlDrafts();
+  applyViewModel(computeViewModel());
   restoreRepoFocus(focus);
   restoreUrlDrafts(drafts);
-
-  dom.btnAll.disabled = state.busy || !state.base || counts.behind === 0;
-  const allLabel = $("btn-all-label");
-  if (allLabel) allLabel.textContent = counts.behind > 0 ? `Atualizar pendentes (${counts.behind})` : "Atualizar pendentes";
 }
 
 /* ------------------------------------------------------------------ theme */
@@ -669,6 +722,10 @@ function applyTheme(theme, persist = true) {
 }
 
 /* ------------------------------------------------------------- hash router */
+/* ==========================================================================
+   CAMADA E — roteadorHash + controlador de ações. Tabela ACTIONS + um único
+   dispatcher de clique; adicionar ação exige atualizar ACTIONS/BUSY_ACTIONS.
+   ========================================================================== */
 function parseHashState() {
   const raw = String(location.hash || "").replace(/^#\/?/, "");
   if (!raw) return {};
@@ -838,6 +895,10 @@ function setVariant(element, variant) {
      NETWORK — servidor fora do ar; estado no disco é desconhecido
      HTTP    — o servidor respondeu e recusou; nada foi feito
 */
+/* ==========================================================================
+   CAMADA C — transporte HTTP e casos de uso. ApiError é `class` (escopo lexical)
+   de propósito: os testes leem error.name/code/status, não o símbolo global.
+   ========================================================================== */
 class ApiError extends Error {
   constructor(message, code, status = 0) {
     super(message);

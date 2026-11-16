@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
-import os
 import threading
 import time
 from collections import deque
@@ -501,7 +500,7 @@ async def api_update(body: UpdateBody):
         it = items.get(body.name)
         if it is None or not it["mapped"]:
             raise HTTPException(400, f"{body.name} não mapeado para GitHub.")
-        token = os.getenv("GITHUB_TOKEN", "").strip()
+        token = settings.github_token()
         try:
             remote, branch = await _fetch_remote_with_fallback(it, UPDATE_REMOTE_TIMEOUT)
             _persist_resolved_branch(b, it, branch)

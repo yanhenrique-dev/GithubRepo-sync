@@ -1,0 +1,64 @@
+# Arquitetura (guia rápido)
+
+> Diagnóstico completo, fontes e plano: [`ARQUITETURA-RECOMENDADA.md`](ARQUITETURA-RECOMENDADA.md).
+> Contrato de dados: [`CONTRACT.md`](CONTRACT.md).
+
+## Decisão
+
+**Monolito modular, camadas finas, contrato Pydantic como única "porta" real.**
+Sem Clean/Hexagonal completo, sem ES modules, sem big-bang. O app é local,
+monousuário, sem banco — a arquitetura serve para facilitar mudança, não para
+implementar dogmas.
+
+## Regra da dependência
+
+```
+domain (stdlib)  ←  application (ports)  ←  infrastructure (adapters)
+                          ↑
+                    interface (HTTP/Pydantic)
+```
+
+`infrastructure` só é citada no composition root (`app.py`). Exceção consciente:
+os casos de uso retornam os modelos de `core/contract.py` para não criar DTOs
+espelhados — registrar sempre que essa exceção for estendida.
+
+## Ordem dos locks (não reordenar)
+
+1. `_update_lock(name)` — asyncio, no HTTP (`app.py`)
+2. `_lock_for(name)` — RLock, no updater
+3. `state_lock(base)` — RLock, no state
+
+Locks são **por processo**: `uvicorn --workers>1` quebra a serialização. Se isso
+ocorrer, migrar para lock de arquivo (`filelock >= 3.20.1`, CVE-2025-68146).
+
+## Fronteiras que não podem mudar sem o rito
+
+- `core/contract.py` é a autoridade. Nunca reger `static/contract/openapi.json` à mão.
+- As 18 funções `function` de topo do `app.js` são acessadas pelo `vm` dos 44 testes.
+  Nunca convertê-las em `const` arrow, IIFE ou módulo ES.
+- Literais de markup (ordem dos atributos, ids, `data-*`) são contrato dos testes
+  e do CSS. `data-url-input` vem **antes** de `aria-label`.
+- `theme.js` é externo e bloqueante no `<head>` por causa do CSP `script-src 'self'`.
+
+## Camadas do `app.js` (banners no arquivo)
+
+| Camada | Conteúdo | Pode tocar DOM? |
+|---|---|---|
+| A | `classifyRow`, `statusInfo`, `computeCounts`, `visibleRows`, `queueRows`, formatação | não |
+| B | construtores de HTML + `computeViewModel` | não |
+| C | `ApiError`, `api`, `settleByRecheck`, `doScan/doCheck/doUpdate/...` | via callbacks |
+| D | `dom`, toast, foco/drafts, observers, `render()` | sim |
+| E | roteador hash, `ACTIONS`, confirmações | sim |
+
+`renderUnsafe()` = captura foco/drafts → `computeViewModel()` → `applyViewModel()`.
+
+## Gate (toda mudança)
+
+```bash
+.venv/bin/python -m pytest tests/ -q
+node --test tests/js/*.test.mjs
+node tests/js/consumer-fields.mjs
+node --check static/app.js
+.venv/bin/ruff check app.py core tray.py tests/
+.venv/bin/pyright --pythonpath .venv/bin/python app.py core tray.py
+```
