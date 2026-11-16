@@ -236,7 +236,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Cabeçalho de página e etapas
+   Cabeçalho de página
    -------------------------------------------------------------------------- */
 .page-header {
   display: flex;
@@ -257,38 +257,6 @@
   color: var(--ds-text-2);
   font-size: var(--ds-size-hint);
   line-height: 16px;
-}
-
-.steps-inline {
-  display: flex;
-  align-items: center;
-  gap: var(--ds-sp-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.step {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ds-sp-4);
-  padding: var(--ds-sp-2) var(--ds-sp-6);
-  border-radius: var(--ds-radius-pill);
-  background: var(--ds-surface-2);
-  color: var(--ds-text-3);
-  font-size: var(--ds-size-micro);
-  font-weight: var(--ds-w-medium);
-  letter-spacing: .05px;
-}
-.step__index {
-  font-family: var(--ds-font-mono);
-  color: var(--ds-text-3);
-}
-.step[data-done] {
-  background: var(--ds-success-bg);
-  color: var(--ds-success-fg);
-}
-.step[data-done] .step__index {
-  color: var(--ds-success-fg);
 }
 
 /* --------------------------------------------------------------------------

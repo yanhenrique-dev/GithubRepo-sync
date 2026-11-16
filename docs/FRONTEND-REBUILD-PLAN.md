@@ -140,6 +140,26 @@ isso antes de qualquer estética.
 
 ---
 
+## 8. Ajustes posteriores (bandeja e etapas)
+
+- **Etapas removidas:** "01 Localizar / 02 Comparar / 03 Trocar" saíram do `index.html`,
+  do CSS e da lógica de `paintSteps()` (que agora só pinta os stat cards — o nome
+  foi mantido porque os testes o chamam).
+- **Ícone da bandeja:** o `pystray` não mostrava ícone nem menu no KDE Plasma porque
+  o backend AppIndicator lança `ValueError` sem o typelib `AyatanaAppIndicator3` (o
+  pystray só captura `ImportError`) e o backend GTK não registra item SNI. Solução:
+  - `PYSTRAY_BACKEND=gtk` exportado no lançador e em `tray.py`;
+  - `core/sni.py` publica um **StatusNotifierItem** via D-Bus com `IconPixmap` 32px
+    e menu dbusmenu (Abrir / Reiniciar / Sair) — usado quando há
+    `org.kde.StatusNotifierWatcher`;
+  - PyGObject adicionado a `requirements.txt`;
+  - fallback headless se nenhum backend existir (servidor segue no terminal).
+- **Verificado via D-Bus:** nome `org.kde.StatusNotifierItem-<pid>-1` registrado,
+  propriedades `Title`/`Status`/`Menu`/`IconPixmap` servidas e `GetLayout` devolve
+  as 3 opções do menu.
+
+---
+
 ## 5. Gate de verificação (obrigatório ao final)
 
 ```bash

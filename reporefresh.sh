@@ -31,6 +31,11 @@ fi
 
 VENV="$DIR/.venv/bin/python"
 
+# Sem o typelib AyatanaAppIndicator3, o pystray aborta a resolução de backend
+# com ValueError e cai no backend fictício (sem ícone/menu). Forçar GTK também
+# mantém a checagem de saúde abaixo válida.
+export PYSTRAY_BACKEND="${PYSTRAY_BACKEND:-gtk}"
+
 venv_utilizavel() {
   [ -x "$VENV" ] && "$VENV" -c 'pass' >/dev/null 2>&1
 }

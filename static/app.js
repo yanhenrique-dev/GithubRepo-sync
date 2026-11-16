@@ -592,16 +592,8 @@ function render() {
 }
 
 function paintSteps() {
-  // As 3 etapas do topo refletem o progresso real, não são decorativas.
-  const locate = $("step-locate");
-  const compare = $("step-compare");
-  const swap = $("step-swap");
-  if (locate) locate.dataset.done = state.base ? "true" : "false";
-  const checked = state.rows.some((row) => row.behind !== undefined && row.behind !== null || row.error);
-  if (compare) compare.dataset.done = checked ? "true" : "false";
-  // mesmo critério de countRows, sem pagar a contagem inteira de novo
-  const behindCount = state.rows.reduce((sum, row) => sum + (row.behind === true ? 1 : 0), 0);
-  if (swap) swap.dataset.done = state.base && behindCount === 0 && state.rows.length > 0 ? "true" : "false";
+  // Nome mantido por compatibilidade com os testes; hoje só pinta os stat cards.
+  // As etapas "Localizar/Comparar/Trocar" foram removidas da interface.
   document.querySelectorAll("[data-filter-link]").forEach((card) => {
     card.dataset.active = card.dataset.filterLink === state.filter ? "true" : "false";
     card.setAttribute("aria-pressed", card.dataset.active);

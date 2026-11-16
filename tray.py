@@ -33,6 +33,16 @@ ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env", override=False)
 VENV_PY = ROOT / ".venv" / "bin" / "python"
 PY = str(VENV_PY) if VENV_PY.exists() else sys.executable
+
+# pystray no Linux tenta primeiro o backend AppIndicator. Sem o typelib
+# AyatanaAppIndicator3, gi.require_version lanca ValueError — e o pystray so
+# captura ImportError —, entao a resolucao aborta e cai no backend ficticio
+# (_dummy): o servidor sobe mas nao aparece icone nem menu na bandeja.
+# Forcar o backend GTK (Gtk-3.0.typelib ja existe no sistema) evita isso.
+if sys.platform.startswith("linux"):
+    os.environ.setdefault("PYSTRAY_BACKEND", "gtk")
+
+
 def _parse_port() -> int:
     invoked_as_tray = Path(sys.argv[0]).name in {"tray.py", "reporefresh.sh"}
     if invoked_as_tray and len(sys.argv) > 1:
@@ -236,15 +246,38 @@ def _run() -> int:
         _tlog("já rodando: só abrir navegador")
         webbrowser.open(URL)  # já rodando: só abre
         return 0
+    tray = None
+    sni_backend = None
     try:
-        import pystray
-        from PIL import Image
-        from pystray import Menu, MenuItem
-    except Exception as exc:  # ImportError ou backend sem display no import
-        _tlog(f"sem pystray/pillow: {exc}")
-        _notify("Falta pystray/pillow no .venv")
-        print("Falta pystray/pillow: .venv/bin/pip install pystray pillow", file=sys.stderr)
-        return 1
+        # Plasma/KDE: usar StatusNotifierItem direto (o pystray não registra
+        # item na bandeja do Plasma nem com o backend GTK).
+        from core import sni as _sni
+
+        if _sni.disponivel():
+            from PIL import Image
+
+            sni_backend = (_sni, Image)
+            _tlog("backend da bandeja: SNI (StatusNotifierItem/KDE)")
+        else:
+            raise RuntimeError("sem StatusNotifierWatcher")
+    except Exception:
+        try:
+            import pystray
+            from PIL import Image
+            from pystray import Menu, MenuItem
+
+            backend = getattr(pystray.Icon, "__module__", "")
+            if backend.startswith("pystray._dummy"):
+                raise RuntimeError("backend fictício: sem ícone nem menu")
+            _tlog(f"backend da bandeja: {backend}")
+            tray = (pystray, Image, Menu, MenuItem)
+        except Exception as exc:  # sem GI/GTK, sem display ou backend fictício
+            _tlog(f"sem bandeja disponível: {exc}")
+            _notify("Bandeja indisponível — o servidor segue no terminal")
+            print(
+                f"Sem bandeja ({exc}); o servidor segue em {URL}. Ctrl+C para parar.",
+                file=sys.stderr,
+            )
 
     proc = start_server()
     if not claim_lock(proc.pid):
@@ -281,16 +314,48 @@ def _run() -> int:
     def quit_app(icon, _item):
         icon.stop()
 
-    icon = pystray.Icon(
-        "RepoRefresh",
-        Image.open(ICON),
-        f"RepoRefresh :{PORT}",
-        menu=Menu(
-            MenuItem("Abrir no navegador", lambda _i, _it: webbrowser.open(URL)),
-            MenuItem("Reiniciar servidor", restart),
-            MenuItem("Sair (para o servidor)", quit_app),
-        ),
-    )
+    if sni_backend is not None:
+        module, Image = sni_backend
+        icon = module.SniIcon(
+            f"RepoRefresh :{PORT}",
+            Image.open(ICON),
+            [
+                ("Abrir no navegador", lambda: webbrowser.open(URL)),
+                ("Reiniciar servidor", lambda: restart(icon, None)),
+                ("Sair (para o servidor)", lambda: icon.stop()),
+            ],
+        )
+    elif tray is None:
+        # Sem backend de bandeja: mantém o servidor no foreground em vez de
+        # encerrar. A interface web continua completa; só o ícone falta.
+        class _HeadlessIcon:
+            def run(self):
+                try:
+                    proc.wait()
+                except KeyboardInterrupt:
+                    pass
+
+            def stop(self):
+                pass
+
+        icon = _HeadlessIcon()
+    else:
+        pystray, Image, Menu, MenuItem = tray
+        # A bandeja renderiza melhor com 32px do que com o PNG de 180px.
+        icon_image = Image.open(ICON)
+        if max(icon_image.size) > 32:
+            resample = getattr(Image, "Resampling", Image).LANCZOS
+            icon_image = icon_image.resize((32, 32), resample)
+        icon = pystray.Icon(
+            "RepoRefresh",
+            icon_image,
+            f"RepoRefresh :{PORT}",
+            menu=Menu(
+                MenuItem("Abrir no navegador", lambda _i, _it: webbrowser.open(URL)),
+                MenuItem("Reiniciar servidor", restart),
+                MenuItem("Sair (para o servidor)", quit_app),
+            ),
+        )
 
     def _on_signal(signum, _frame):
         _tlog(f"sinal {signum}: parando servidor")
