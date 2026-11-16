@@ -1,16 +1,71 @@
 #!/usr/bin/env bash
-# RepoRefresh: sobe o servidor, abre o navegador, ícone na bandeja.
-# Uso: ./reporefresh.sh [porta]
+# RepoRefresh: lançador robusto (auto-reparável).
+#
+# Uso:  ./reporefresh.sh [porta]
+#       REPOREFRESH_PORT=8123 ./reporefresh.sh
+#
+# O que faz:
+#   1. Resolve o diretório do script (funciona de qualquer pasta).
+#   2. Garante um .venv íntegro com as dependências de requirements.txt.
+#      Se o .venv estiver quebrado (python ausente, pip faltando ou pacotes
+#      não importáveis), ele é recriado do zero — sem intervenção manual.
+#   3. Sobe o servidor/ícone na bandeja via tray.py, repassando a porta.
 set -euo pipefail
-DIR="$(dirname "$0")"
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$DIR"
-if [ "$#" -gt 0 ]; then
-  if [ -x "$DIR/.venv/bin/python" ]; then
-    exec "$DIR/.venv/bin/python" "$DIR/tray.py" "$1"
+
+PYTHON_BIN="${PYTHON_BIN:-}"
+if [ -z "$PYTHON_BIN" ]; then
+  for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      PYTHON_BIN="$(command -v "$candidate")"
+      break
+    fi
+  done
+fi
+if [ -z "$PYTHON_BIN" ]; then
+  echo "RepoRefresh: nenhum interpretador Python encontrado (python3/python)." >&2
+  exit 1
+fi
+
+VENV="$DIR/.venv/bin/python"
+
+venv_utilizavel() {
+  [ -x "$VENV" ] && "$VENV" -c 'pass' >/dev/null 2>&1
+}
+
+venv_saudavel() {
+  venv_utilizavel || return 1
+  "$VENV" -c 'import fastapi, uvicorn, httpx, pydantic, dotenv, pystray, PIL' \
+    >/dev/null 2>&1
+}
+
+preparar_venv() {
+  echo "RepoRefresh: preparando ambiente virtual (.venv)..."
+  if ! venv_utilizavel; then
+    # Interpretador ausente ou quebrado (ex.: venv criado noutro caminho):
+    # descarta o venv inútil e recria do zero.
+    echo "RepoRefresh: recriando .venv (interpretador inválido)..."
+    rm -rf "$DIR/.venv"
+    "$PYTHON_BIN" -m venv "$DIR/.venv" || {
+      echo "RepoRefresh: falha ao criar .venv (instale python3-venv)." >&2
+      exit 1
+    }
   fi
-  exec ./tray.py "$1"
+  if ! "$VENV" -m pip --version >/dev/null 2>&1; then
+    "$VENV" -m ensurepip --upgrade >/dev/null 2>&1 || true
+  fi
+  "$VENV" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
+  "$VENV" -m pip install --quiet -r "$DIR/requirements.txt"
+}
+
+if ! venv_saudavel; then
+  preparar_venv
+  if ! venv_saudavel; then
+    echo "RepoRefresh: .venv ainda inválido após a reparação." >&2
+    exit 1
+  fi
 fi
-if [ -x "$DIR/.venv/bin/python" ]; then
-  exec "$DIR/.venv/bin/python" "$DIR/tray.py"
-fi
-exec ./tray.py
+
+exec "$VENV" "$DIR/tray.py" "$@"
