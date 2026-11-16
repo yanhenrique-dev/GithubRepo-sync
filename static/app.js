@@ -377,7 +377,7 @@ function renderEmpty() {
     body = `<div data-component="empty-state" data-tone="info">
         <span data-slot="empty-state-icon">${icon("folder", "large")}</span>
         <p data-slot="empty-state-title">Escolha uma pasta para começar</p>
-        <p data-slot="empty-state-body">O RepoRefresh procura pastas e ZIPs, detecta o repositório e mostra tudo aqui.</p>
+        <p data-slot="empty-state-body">Aponte para a pasta que guarda suas cópias. Nada sai desta máquina — só as consultas ao GitHub.</p>
         <div data-slot="empty-state-actions">
           <button class="button-v2" data-component="button-v2" data-variant="contrast" data-size="normal" type="button" data-action="focus-scan" data-icon>${icon("scan")}<span>Selecionar pasta</span></button>
         </div>
@@ -386,7 +386,7 @@ function renderEmpty() {
     body = `<div data-component="empty-state" data-tone="danger">
         <span data-slot="empty-state-icon">${icon("scan", "large")}</span>
         <p data-slot="empty-state-title">Nenhum repositório encontrado</p>
-        <p data-slot="empty-state-body">Confira o caminho escolhido. A pasta pode estar vazia ou sem permissão de leitura.</p>
+        <p data-slot="empty-state-body">O caminho pode estar vazio ou sem permissão de leitura. Nenhum arquivo foi alterado.</p>
         <div data-slot="empty-state-actions">
           <button class="button-v2" data-component="button-v2" data-variant="neutral" data-size="normal" type="button" data-action="focus-scan" data-icon>${icon("folder")}<span>Escolher outra pasta</span></button>
         </div>
@@ -395,7 +395,7 @@ function renderEmpty() {
     body = `<div data-component="empty-state" data-tone="info">
         <span data-slot="empty-state-icon">${icon("search", "large")}</span>
         <p data-slot="empty-state-title">Nenhum item neste filtro</p>
-        <p data-slot="empty-state-body">Ajuste a busca ou escolha outro grupo para continuar.</p>
+        <p data-slot="empty-state-body">Tente outro nome ou limpe os filtros para ver o inventário completo.</p>
         <div data-slot="empty-state-actions">
           <button class="button-v2" data-component="button-v2" data-variant="neutral" data-size="normal" type="button" data-action="reset-filter" data-icon>${icon("x")}<span>Limpar filtro</span></button>
         </div>
@@ -975,8 +975,8 @@ async function doScan(options = {}) {
     render();
     const mapped = state.rows.filter((row) => row.mapped).length;
     if (!state.rows.length) say("Pasta vazia: nenhum repositório encontrado.", "warning");
-    else if (!mapped) say(`${state.rows.length} itens detectados; nenhum vínculo GitHub ainda.`, "warning");
-    else say(`${mapped} de ${state.rows.length} repositórios prontos para checagem.`, "success", true);
+    else if (!mapped) say(`${state.rows.length} cópias encontradas. Nenhuma tem vínculo com o GitHub ainda.`, "warning");
+    else say(`${mapped} de ${state.rows.length} cópias identificadas. Vamos comparar com o upstream.`, "success", true);
     if (state.auto && mapped) await doCheck(true);
   } catch (error) {
     state.lastScanFailed = true;
@@ -1025,9 +1025,9 @@ async function doCheck(fromScan = false) {
     render();
     const errors = checkedItems.filter((item) => item.error).length;
     const updates = checkedItems.filter((item) => item.behind === true).length;
-    if (errors) say(`Check concluído com ${errors} ${errors === 1 ? "erro" : "erros"}.`, "warning", true);
-    else if (updates) say(`Check concluído: ${updates} ${updates === 1 ? "atualização disponível" : "atualizações disponíveis"}.`, "warning", true);
-    else say("Check concluído: nada pendente.", "success", true);
+    if (errors) say(`${errors} ${errors === 1 ? "cópia não pôde ser verificada" : "cópias não puderam ser verificadas"}. Nenhum arquivo foi alterado.`, "warning", true);
+    else if (updates) say(`${updates} ${updates === 1 ? "cópia divergiu" : "cópias divergiram"} do upstream. Nada foi alterado ainda.`, "warning", true);
+    else say("Suas cópias estão fiéis ao upstream.", "success", true);
   } catch (error) {
     say(`Falha no check: ${error.message}`, "danger", true);
   } finally {
@@ -1058,9 +1058,9 @@ async function doUpdate(name, quiet = false) {
     row.can_rollback = Boolean(result.backup);
     if (result.zip_only) row.zip_path = result.path;
     else row.local_dir = result.path;
-    const transfer = `${formatSize(result.download_bytes)} · ${formatSpeed(result.speed_bps)}`;
     const packageSize = `${formatSize(result.old_bytes)} → ${formatSize(result.new_bytes)}`;
-    say(`${name} atualizado. ${transfer}. ${packageSize}.`, "success", true);
+    const backupNote = result.backup ? ` Backup salvo em .bak — você pode reverter.` : ` Sem backup: esta troca não pode ser revertida.`;
+    say(`${name} agora está fiel ao upstream. ${packageSize}.${backupNote}`, "success", true);
     return true;
   } catch (error) {
     // Tempo esgotado não é sinônimo de fracasso: o servidor pode ter
@@ -1126,7 +1126,7 @@ async function doRollback(name) {
     row.error = null;
     row.can_rollback = false;
     render();
-    say(`${name} revertido${result.zip_only ? " no modo ZIP" : ""}.`, "success", true);
+    say(`${name} voltou ao backup${result.zip_only ? " no modo ZIP" : ""}. Seu estado anterior foi restaurado.`, "success", true);
   } catch (error) {
     say(`Falha ao reverter: ${error.message}`, "danger", true);
   } finally {

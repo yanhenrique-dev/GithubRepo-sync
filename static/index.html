@@ -11,20 +11,19 @@
 <link rel="icon" type="image/png" href="/static/icon-32.png" sizes="32x32">
 <link rel="icon" type="image/png" href="/static/icon-16.png" sizes="16x16">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
-<link rel="preload" href="/static/fonts/inter-400.woff2?v=12" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/inter-500.woff2?v=12" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/inter-600.woff2?v=12" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/app.js?v=12" as="script">
-<link rel="stylesheet" href="/static/tokens.css?v=12" fetchpriority="high">
-<link rel="stylesheet" href="/static/components.css?v=12" fetchpriority="high">
-<link rel="stylesheet" href="/static/shell.css?v=12">
-<script src="/static/theme.js?v=12"></script>
+<link rel="preload" href="/static/fonts/inter-400.woff2?v=13" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-500.woff2?v=13" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-600.woff2?v=13" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/app.js?v=13" as="script">
+<link rel="stylesheet" href="/static/tokens.css?v=13" fetchpriority="high">
+<link rel="stylesheet" href="/static/components.css?v=13" fetchpriority="high">
+<link rel="stylesheet" href="/static/shell.css?v=13">
+<script src="/static/theme.js?v=13"></script>
 </head>
 <body>
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
   <symbol id="i-mark" viewBox="0 0 24 24"><path d="M12 3.5 20 7.8v8.4L12 20.5 4 16.2V7.8L12 3.5Z"/><path d="m7.5 12 3 3 6-6"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="5.8"/><path d="m15.2 15.2 4.3 4.3"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.7-3.9L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 3.9L20 15"/><path d="M20 20v-5h-5"/></symbol>
   <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3.2"/></symbol>
@@ -38,9 +37,7 @@
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H20v17H7.5A2.5 2.5 0 0 0 5 21.5v-17Z"/><path d="M5 19.5A2.5 2.5 0 0 1 7.5 17H20"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-9a2 2 0 0 1 0-2Z"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="m12 3 9 17H3L12 3Z"/><path d="M12 9v5M12 17h.01"/></symbol>
-  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
   <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 1.6 6.4L20 11l-6.4 1.6L12 19l-1.6-6.4L4 11l6.4-1.6L12 3Z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 </svg>
@@ -115,7 +112,7 @@
 
           <header class="page-header">
             <h1 class="page-header__title">Biblioteca</h1>
-            <p class="page-header__description">Escolha uma pasta, confirme cada repositório e troque o conteúdo verificado — sempre com backup e reversão.</p>
+            <p class="page-header__description">Veja de relance quais cópias divergiram do GitHub e por quê. Toda troca é verificada, com backup e reversão.</p>
           </header>
 
           <ol class="steps-inline" aria-label="Etapas da operação">
@@ -165,7 +162,7 @@
                aria-live aqui causaria anúncio duplo na view Biblioteca. -->
           <div class="status-line" id="status" data-tone="info">
             <svg class="icon" data-size="small" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
-            <span id="status-text">Cole uma pasta para começar.</span>
+            <span id="status-text">Cole a pasta com suas cópias para começar.</span>
             <span class="status-line__progress" data-component="progress-bar" data-state="indeterminate" id="status-progress" hidden><span data-slot="progress-bar-fill"></span></span>
           </div>
 
@@ -242,7 +239,7 @@
         <section class="page" data-page="activity" id="activity-view" hidden>
           <header class="page-header">
             <h1 class="page-header__title">Atividade</h1>
-            <p class="page-header__description">Scans, comparações, trocas e reversões executadas nesta máquina.</p>
+            <p class="page-header__description">O que foi verificado e trocado nesta máquina. Nada sai daqui além das consultas ao GitHub.</p>
           </header>
 
           <section data-component="card" aria-labelledby="log-title">
@@ -341,6 +338,6 @@
 
 <div data-component="toast-region-v2" id="toast-region" role="region" aria-label="Notificações"></div>
 
-<script src="/static/app.js?v=12" defer></script>
+<script src="/static/app.js?v=13" defer></script>
 </body>
 </html>
