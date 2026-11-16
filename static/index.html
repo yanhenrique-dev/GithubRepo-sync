@@ -11,14 +11,14 @@
 <link rel="icon" type="image/png" href="/static/icon-32.png" sizes="32x32">
 <link rel="icon" type="image/png" href="/static/icon-16.png" sizes="16x16">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
-<link rel="preload" href="/static/fonts/inter-400.woff2?v=13" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/inter-500.woff2?v=13" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/inter-600.woff2?v=13" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/app.js?v=13" as="script">
-<link rel="stylesheet" href="/static/tokens.css?v=13" fetchpriority="high">
-<link rel="stylesheet" href="/static/components.css?v=13" fetchpriority="high">
-<link rel="stylesheet" href="/static/shell.css?v=13">
-<script src="/static/theme.js?v=13"></script>
+<link rel="preload" href="/static/fonts/inter-400.woff2?v=14" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-500.woff2?v=14" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-600.woff2?v=14" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/app.js?v=14" as="script">
+<link rel="stylesheet" href="/static/tokens.css?v=14" fetchpriority="high">
+<link rel="stylesheet" href="/static/components.css?v=14" fetchpriority="high">
+<link rel="stylesheet" href="/static/shell.css?v=14">
+<script src="/static/theme.js?v=14"></script>
 </head>
 <body>
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
@@ -315,6 +315,35 @@
             </div>
           </section>
 
+          <section data-component="card" data-padding="large" aria-labelledby="token-title">
+            <div data-component="section-heading">
+              <span data-slot="section-heading-title" id="token-title">Conexão com o GitHub</span>
+              <span data-slot="section-heading-actions">
+                <span data-component="tag" id="token-status-tag">—</span>
+              </span>
+            </div>
+
+            <p class="setting-row__body">Cole um token de acesso pessoal para aumentar a cota de consultas de 60 para 5.000 por hora. Ele fica em <code>.env</code> nesta máquina e nunca é enviado de volta ao navegador.</p>
+
+            <form class="map-form token-form" id="form-token" novalidate>
+              <label class="text-input-v2" data-component="text-input-v2" data-width="full" for="in-token">
+                <span data-slot="text-input-v2-leading-icon"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg></span>
+                <span data-slot="text-input-v2-value">
+                  <input id="in-token" data-token-input type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… ou github_pat_…" aria-label="Token de acesso pessoal do GitHub" aria-describedby="token-hint" data-slot="text-input-v2-input">
+                </span>
+              </label>
+              <button class="button-v2" data-component="button-v2" data-variant="contrast" data-size="normal" type="submit" data-action="save-token" data-icon>
+                <svg class="icon" data-slot="icon" aria-hidden="true" focusable="false"><use href="#i-check"></use></svg>
+                <span>Salvar token</span>
+              </button>
+              <button class="button-v2" data-component="button-v2" data-variant="neutral" data-size="normal" type="button" data-action="remove-token" data-icon>
+                <svg class="icon" data-slot="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg>
+                <span>Remover</span>
+              </button>
+            </form>
+            <p class="setting-row__body" id="token-hint">O status em “GitHub API” na barra superior mostra se a conexão está ativa.</p>
+          </section>
+
           <section data-component="card" data-padding="large" aria-label="Nota">
             <div class="note-card">
               <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-book"></use></svg>
@@ -332,6 +361,6 @@
 
 <div data-component="toast-region-v2" id="toast-region" role="region" aria-label="Notificações"></div>
 
-<script src="/static/app.js?v=13" defer></script>
+<script src="/static/app.js?v=14" defer></script>
 </body>
 </html>

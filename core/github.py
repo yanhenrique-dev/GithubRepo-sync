@@ -102,6 +102,19 @@ async def close_clients() -> None:
     _clients.clear()
 
 
+async def invalidate_clients() -> None:
+    """Descarta clients e caches quando o token muda (os headers são fixos na criação)."""
+    clients = list(_clients.values())
+    _clients.clear()
+    for client in clients:
+        try:
+            await client.aclose()
+        except Exception:  # noqa: BLE001
+            pass
+    _rate_cache.clear()
+    _cache.clear()
+
+
 @asynccontextmanager
 async def _client():
     # Não fecha o client compartilhado ao sair do bloco — ele vive até o

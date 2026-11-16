@@ -926,6 +926,45 @@ async function refreshToken() {
     }
   } catch {
     fail("API offline", "servidor local indisponível");
+  } finally {
+    const tag = document.getElementById("token-status-tag");
+    if (tag) {
+      const tone = dot.dataset.tone;
+      tag.textContent = tone === "ok" ? "Conectado" : tone === "error" ? "Inválido" : "Sem token";
+      tag.setAttribute("data-variant", tone === "ok" ? "success" : tone === "error" ? "danger" : "warning");
+    }
+  }
+}
+
+async function saveTokenFrom() {
+  const input = document.getElementById("in-token");
+  const token = input ? String(input.value || "").trim() : "";
+  if (!token) {
+    say("Cole um token do GitHub antes de salvar.", "warning", true);
+    if (input) input.focus();
+    return;
+  }
+  try {
+    await api("/api/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    if (input) input.value = "";
+    await refreshToken();
+    say("Conexão com o GitHub configurada. O token ficou só nesta máquina.", "success", true);
+  } catch (error) {
+    say(`Não foi possível salvar o token: ${error.message}`, "danger", true);
+  }
+}
+
+async function removeToken() {
+  try {
+    await api("/api/token", { method: "DELETE" });
+    await refreshToken();
+    say("Token removido. O app voltou ao modo sem token (60 consultas/hora).", "info", true);
+  } catch (error) {
+    say(`Não foi possível remover o token: ${error.message}`, "danger", true);
   }
 }
 
@@ -1414,6 +1453,8 @@ const ACTIONS = {
   "toggle-theme": () => applyTheme(state.theme === "dark" ? "light" : "dark"),
   "focus-scan": () => focusScan(),
   "refresh-token": () => refreshToken(),
+  "save-token": () => saveTokenFrom(),
+  "remove-token": () => removeToken(),
   "refresh-log": () => refreshLog(),
   "reset-filter": () => resetFilterAndQuery(),
   "refresh": () => refreshOrFocus(),
@@ -1637,6 +1678,12 @@ function registerEvents() {
     if (!form || !dom.repoList.contains(form)) return;
     event.preventDefault();
     saveMapFrom(Number(form.dataset.mapForm));
+  });
+
+  const tokenForm = document.getElementById("form-token");
+  tokenForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveTokenFrom();
   });
 
   window.addEventListener("hashchange", applyHashState);

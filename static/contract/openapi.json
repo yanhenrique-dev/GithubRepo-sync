@@ -731,6 +731,21 @@
         "title": "Suggestion",
         "type": "object"
       },
+      "TokenBody": {
+        "properties": {
+          "token": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "TokenBody",
+        "type": "object"
+      },
       "TokenStatus": {
         "description": "Nunca expõe o token: só presença, validade e cota.",
         "properties": {
@@ -1266,6 +1281,23 @@
       }
     },
     "/api/token": {
+      "delete": {
+        "description": "Remove o token salvo e volta ao modo sem autenticação.",
+        "operationId": "api_delete_token_api_token_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Api Delete Token"
+      },
       "get": {
         "operationId": "api_token_api_token_get",
         "responses": {
@@ -1281,6 +1313,43 @@
           }
         },
         "summary": "Api Token"
+      },
+      "post": {
+        "description": "Salva o token na máquina local. O valor nunca volta na resposta nem no log.",
+        "operationId": "api_set_token_api_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Api Set Token"
       }
     },
     "/api/update": {

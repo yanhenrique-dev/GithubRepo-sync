@@ -34,6 +34,7 @@ from core.contract import (
 )
 from core.github import (
     fetch_remote,
+    invalidate_clients,
     invalidate_remote,
     repo_default_branch,
     suggest_repos,
@@ -224,6 +225,10 @@ class ModeBody(BaseModel):
 class BackupBody(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
     backup: bool
+
+
+class TokenBody(BaseModel):
+    token: str = Field(min_length=1, max_length=255)
 
 
 def resolve_base(path: str) -> Path:
@@ -578,6 +583,27 @@ def api_log():
 @app.get("/api/token", response_model=TokenStatus)
 async def api_token():
     return await token_status()
+
+
+@app.post("/api/token", response_model=OkResponse)
+async def api_set_token(body: TokenBody):
+    """Salva o token na máquina local. O valor nunca volta na resposta nem no log."""
+    try:
+        settings.set_github_token(body.token)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    await invalidate_clients()
+    log("TOKEN salvo localmente em .env.")
+    return {"ok": True}
+
+
+@app.delete("/api/token", response_model=OkResponse)
+async def api_delete_token():
+    """Remove o token salvo e volta ao modo sem autenticação."""
+    settings.clear_github_token()
+    await invalidate_clients()
+    log("TOKEN removido do .env local.")
+    return {"ok": True}
 
 
 @app.get("/api/suggest", response_model=SuggestResponse)

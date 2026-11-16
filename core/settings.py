@@ -8,14 +8,75 @@ token (só "configurado"/"ausente").
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 _TRUE = {"1"}
 _REMOTE_VALUES = {"0", "1"}
+_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,255}\Z")
 
 
 def github_token() -> str:
     return os.getenv("GITHUB_TOKEN", "").strip()
+
+
+def _read_env_lines() -> list[str]:
+    try:
+        if _ENV_PATH.is_symlink():
+            return []
+        return _ENV_PATH.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+
+
+def _write_env_lines(lines: list[str]) -> None:
+    """Escreve .env de forma atômica, com permissão 0600 (só o dono lê)."""
+    tmp = _ENV_PATH.with_name(".env.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        os.chmod(tmp, 0o600)
+        fh.write("\n".join(line for line in lines if line.strip()).rstrip() + "\n")
+    os.replace(tmp, _ENV_PATH)
+    os.chmod(_ENV_PATH, 0o600)
+
+
+def _set_env_value(lines: list[str], key: str, value: str | None) -> list[str]:
+    out: list[str] = []
+    found = False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            out.append(line)
+            continue
+        name = stripped.split("=", 1)[0].strip()
+        if name == key:
+            found = True
+            if value is not None:
+                out.append(f"{key}={value}")
+        else:
+            out.append(line)
+    if not found and value is not None:
+        out.append(f"{key}={value}")
+    return out
+
+
+def set_github_token(token: str) -> None:
+    """Salva o PAT no .env local e aplica imediatamente ao processo atual.
+
+    Nunca loga nem devolve o valor. Rejeita qualquer caractere que pudesse
+    quebrar o .env (espaços, quebras de linha, aspas, '#').
+    """
+    raw = str(token).strip()
+    if not _TOKEN_RE.fullmatch(raw):
+        raise ValueError("Token inválido: use letras, números, _ e - (sem espaços).")
+    _write_env_lines(_set_env_value(_read_env_lines(), "GITHUB_TOKEN", raw))
+    os.environ["GITHUB_TOKEN"] = raw
+
+
+def clear_github_token() -> None:
+    """Remove o token do .env e do ambiente em memória."""
+    _write_env_lines(_set_env_value(_read_env_lines(), "GITHUB_TOKEN", None))
+    os.environ.pop("GITHUB_TOKEN", None)
 
 
 def allow_remote() -> bool:

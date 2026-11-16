@@ -648,6 +648,22 @@
   gap: var(--ds-sp-6);
   flex: none;
 }
+p.setting-row__body {
+  display: block;
+  margin: 0 0 var(--ds-sp-6);
+  max-width: 72ch;
+}
+.token-form {
+  margin: var(--ds-sp-6) 0;
+}
+.token-form code,
+.setting-row__body code {
+  padding: 1px 4px;
+  border-radius: var(--ds-radius-tag);
+  background: var(--ds-surface-3);
+  font-family: var(--ds-font-mono);
+  font-size: .92em;
+}
 .note-card {
   display: flex;
   align-items: flex-start;

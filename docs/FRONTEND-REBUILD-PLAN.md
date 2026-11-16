@@ -160,6 +160,26 @@ isso antes de qualquer estética.
 
 ---
 
+## 9. Token configurável pela interface
+
+- **Decisão:** colar um PAT em Preferências (não OAuth). OAuth exigiria app
+  registrado, `client_secret`, callback e PKCE — burocracia desnecessária para
+  uma ferramenta local.
+- **Novo bloco em Preferências:** campo `type=password`, "Salvar token" e
+  "Remover", com status "Conectado / Inválido / Sem token" e aviso de que o
+  valor fica em `.env` nesta máquina e nunca volta ao navegador.
+- **Backend:** `POST /api/token` e `DELETE /api/token` (`OkResponse`); validação
+  restrita a `[A-Za-z0-9_-]` (1–255), escrita atômica de `.env` com modo 0600,
+  atualização imediata de `os.environ` e invalidação dos clients HTTP/caches
+  para o novo token valer sem reiniciar.
+- **Segurança:** valor nunca logado nem devolvido; rota coberta pelo middleware
+  local-only; `.env` symlink é recusado.
+- **Snapshot OpenAPI regenerado** (rito de `docs/CONTRACT.md`); 3 testes novos
+  em `tests/test_token_ui.py` com `.env` isolado em `tmp_path`.
+- **Assets em `?v=14`.** Gate: 176 pytest + 44 node tests + ruff + pyright.
+
+---
+
 ## 5. Gate de verificação (obrigatório ao final)
 
 ```bash

@@ -49,6 +49,7 @@ cp .env.example .env
 # Docs: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
 # O token fica somente nesta máquina, no .env local. Ele nunca é enviado a terceiros,
 # só para api.github.com nas suas próprias checagens.
+# Também dá para colar o token depois, na interface: Preferências → Conexão com o GitHub.
 
 # 4. Rode (terminal)
 uvicorn app:app --port 8000
