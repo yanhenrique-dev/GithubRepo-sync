@@ -11,7 +11,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(join(HERE, "..", "..", "static", "app.js"), "utf8");
+const SRC_DIR = join(HERE, "..", "..", "static");
+// Mesma ordem do index.html e do load-app.mjs: nenhum fields pode escapar do alarme.
+const src = ["core.js", "api.js", "app.js"]
+  .map((name) => readFileSync(join(SRC_DIR, name), "utf8"))
+  .join("\n");
 
 /** nomes declarados no topo do módulo: serve para distinguir
     result.<campo de resposta> de result.<variável local>. */

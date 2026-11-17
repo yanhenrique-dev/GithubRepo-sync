@@ -10,7 +10,9 @@ import { dirname, join } from "node:path";
 import vm from "node:vm";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const APP = join(HERE, "..", "..", "static", "app.js");
+const STATIC = join(HERE, "..", "..", "static");
+// Ordem idêntica à do index.html: core (puro) → api (transporte) → app (DOM + init).
+const SCRIPTS = ["core.js", "api.js", "app.js"];
 
 function makeEl(tag = "div", id = "") {
   const el = {
@@ -230,7 +232,9 @@ export function loadApp(opts = {}) {
   if (autoScan) sandbox.localStorage.setItem("alldown.auto", "1");
 
   vm.createContext(sandbox);
-  vm.runInContext(readFileSync(APP, "utf8"), sandbox, { filename: "app.js" });
+  for (const name of SCRIPTS) {
+    vm.runInContext(readFileSync(join(STATIC, name), "utf8"), sandbox, { filename: name });
+  }
 
   /** executa os timers enfileirados e deixa as promises assentarem */
   async function settle(rounds = 40) {

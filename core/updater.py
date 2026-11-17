@@ -12,14 +12,49 @@ import threading
 import time
 import uuid
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from .locks import prune_registry
 from .state import clear_local_sha, load_state, save_state, set_local_sha, state_lock
+
+
+class StateStore(Protocol):
+    """Porta de persistência de estado usada pela troca transacional.
+
+    O updater não precisa saber que existe state.json — recebe quem lê, escreve
+    e faz o lock. O adaptador padrão delega aos globais deste módulo, mantendo
+    os pontos de monkeypatch dos testes existentes (`upd.save_state`).
+    """
+
+    @contextmanager
+    def locked(self, base: Path) -> Iterator[None]: ...
+
+    def load(self, base: Path) -> dict[str, dict]: ...
+
+    def save(self, base: Path, state: dict[str, dict]) -> None: ...
+
+
+class _ModuleStateStore:
+    @contextmanager
+    def locked(self, base: Path) -> Iterator[None]:
+        with state_lock(base):
+            yield
+
+    def load(self, base: Path) -> dict[str, dict]:
+        return load_state(base)
+
+    def save(self, base: Path, state: dict[str, dict]) -> None:
+        save_state(base, state)
+
+
+_DEFAULT_STORE = _ModuleStateStore()
 
 # Hosts p/ os quais o GITHUB_TOKEN pode ser enviado. Redirect p/ qualquer
 # outro host perde o Authorization (evita vazar token p/ host arbitrário).
@@ -348,7 +383,9 @@ def update_one(
     token: str = "",
     make_backup: bool = True,
     stats: dict | None = None,
+    store: StateStore | None = None,
 ) -> dict:
+    st = store if store is not None else _DEFAULT_STORE
     target = _target_in_base(base, name)
     with _lock_for(name):
         if target.is_symlink():
@@ -388,8 +425,8 @@ def update_one(
                     pass
                 raise
             try:
-                with state_lock(base):
-                    state = load_state(base)
+                with st.locked(base):
+                    state = st.load(base)
                     entry = state.get(name, {})
                     if not isinstance(entry, dict):
                         entry = {}
@@ -400,7 +437,7 @@ def update_one(
                     remote_sha = stats.get("remote_sha") if stats else None
                     if isinstance(remote_sha, str) and remote_sha:
                         set_local_sha(state, name, remote_sha, zip_only=False)
-                    save_state(base, state)
+                    st.save(base, state)
             except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 try:
                     if target.exists() or target.is_symlink():
@@ -433,8 +470,10 @@ def replace_zip_file(
     src_zip: Path,
     make_backup: bool = True,
     stats: dict | None = None,
+    store: StateStore | None = None,
 ) -> dict:
     """Modo só-zip: troca o .zip sem encostar na pasta. Puro local, testável."""
+    st = store if store is not None else _DEFAULT_STORE
     validate_name(name)
     with _lock_for(name):
         if not zipfile.is_zipfile(src_zip):
@@ -467,8 +506,8 @@ def replace_zip_file(
                 pass
             raise
         try:
-            with state_lock(base):
-                state = load_state(base)
+            with st.locked(base):
+                state = st.load(base)
                 entry = state.get(name, {})
                 if not isinstance(entry, dict):
                     entry = {}
@@ -479,7 +518,7 @@ def replace_zip_file(
                 remote_sha = stats.get("remote_sha") if stats else None
                 if isinstance(remote_sha, str) and remote_sha:
                     set_local_sha(state, name, remote_sha, zip_only=True)
-                save_state(base, state)
+                st.save(base, state)
         except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
             try:
                 if target.exists() or target.is_symlink():
@@ -502,7 +541,9 @@ def update_zip_only(
     token: str = "",
     make_backup: bool = True,
     stats: dict | None = None,
+    store: StateStore | None = None,
 ) -> dict:
+    st = store if store is not None else _DEFAULT_STORE
     validate_name(name)
     target = _confine(base, f"{name}.zip")
     old_bytes = target.stat().st_size if target.is_file() and not target.is_symlink() else None
@@ -510,7 +551,7 @@ def update_zip_only(
     try:
         if not zipfile.is_zipfile(zip_path):
             raise ValueError("Download não é um .zip válido")
-        out = replace_zip_file(base, name, zip_path, make_backup=make_backup, stats=stats)
+        out = replace_zip_file(base, name, zip_path, make_backup=make_backup, stats=stats, store=st)
         out["old_bytes"] = old_bytes
         out["new_bytes"] = (stats or {}).get("download_bytes")
         return out
@@ -569,7 +610,13 @@ def _restore_backup(
     return str(original), str(target), old_target, candidates[:-1]
 
 
-def rollback_one(base: Path, name: str, zip_only: bool | None = None) -> dict:
+def rollback_one(
+    base: Path,
+    name: str,
+    zip_only: bool | None = None,
+    store: StateStore | None = None,
+) -> dict:
+    st = store if store is not None else _DEFAULT_STORE
     """Volta ao ORIGINAL (backup mais antigo), não ao intermediário.
 
     Com N updates há N .baks (v0, v1, ...); restaurar o mais novo finge
@@ -591,8 +638,8 @@ def rollback_one(base: Path, name: str, zip_only: bool | None = None) -> dict:
         zip_only = selected_mode
         restored, path, old_target, stale = _restore_backup(base, name, candidates, zip_only)
         try:
-            with state_lock(base):
-                state = load_state(base)
+            with st.locked(base):
+                state = st.load(base)
                 entry = state.get(name, {})
                 if not isinstance(entry, dict):
                     entry = {}
@@ -604,7 +651,7 @@ def rollback_one(base: Path, name: str, zip_only: bool | None = None) -> dict:
                 entry.pop("backup_path", None)
                 entry["rolled_back_at"] = _stamp()
                 state[name] = entry
-                save_state(base, state)
+                st.save(base, state)
         except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
             try:
                 if Path(path).exists() or Path(path).is_symlink():

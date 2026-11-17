@@ -1,8 +1,9 @@
 # Arquitetura recomendada — RepoRefresh / AllDown
 
 **Data:** 2026-11-16 · **Tipo:** pesquisa + auditoria (4 frentes: backend, frontend,
-boas práticas externas, busca direta) · **Status:** estágios 0, 1, 2, 3, 5 e 8
-aplicados; 4, 6 e 7 pendentes (ver `ARCHITECTURE.md` e os commits `280f3ed`/seguintes).
+boas práticas externas, busca direta) · **Status:** estágios 0, 1, 2, 3, 5, 6, 7 e 8 aplicados; apenas o 4
+(conversão de testes para `dependency_overrides`) foi deliberadamente pulado —
+`_deps()` preservou os monkeypatches antigos sem churn. Ver `ARCHITECTURE.md`.
 
 > Resposta curta: **a melhor arquitetura para este sistema é a atual, com costuras
 > internas e documentação — não Clean Architecture completa, não ES modules, não

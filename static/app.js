@@ -101,89 +101,6 @@ if (!dom.repoList || !dom.reviewList || !dom.reviewSection || !dom.pathInput || 
 }
 
 /* ------------------------------------------------------------------ utils */
-function storeGet(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function storeSet(key, value) {
-  try { localStorage.setItem(key, value); } catch { /* modo privado */ }
-}
-function icon(name, size) {
-  const attr = size ? ` data-size="${size}"` : "";
-  return `<svg class="icon"${attr} aria-hidden="true"><use href="#i-${name}"></use></svg>`;
-}
-function esc(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  }[char]));
-}
-function shortSha(value) {
-  return value ? String(value).slice(0, 7) : "—";
-}
-function formatSize(bytes) {
-  if (bytes == null) return "?";
-  const value = Number(bytes);
-  // NaN, Infinity e negativo são indício de dado ruim na API: mostra "?"
-  // em vez de vazar "NaN B" / "-5,0 B" para a tela.
-  if (!Number.isFinite(value) || value < 0) return "?";
-  const units = ["B", "KB", "MB", "GB"];
-  let amount = value;
-  let index = 0;
-  while (amount >= 1024 && index < units.length - 1) {
-    amount /= 1024;
-    index += 1;
-  }
-  // Bytes são contagens inteiras: "0 B", não "0,0 B".
-  const rendered = index === 0 || amount >= 100
-    ? String(Math.round(amount))
-    : amount.toFixed(1).replace(".", ",");
-  return `${rendered} ${units[index]}`;
-}
-function formatSpeed(bytesPerSecond) {
-  const size = formatSize(bytesPerSecond);
-  return size === "?" ? "?" : `${size}/s`;
-}
-function looksLikePath(value) {
-  return value.length > 1 && (value.startsWith("/") || value.startsWith("~"));
-}
-
-/* Aceita "dono/repo" (com ou sem .git) e devolve URL canônica do GitHub.
-   Qualquer outra coisa volta como veio — a validação de verdade é do servidor. */
-function normalizeGitHubRef(value) {
-  const v = String(value || "").trim();
-  const short = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(v);
-  if (short) return `https://github.com/${short[1]}/${short[2]}`;
-  return v;
-}
-
-function isGitHubRepoUrl(value) {
-  return /^https?:\/\/(www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i.test(value);
-}
-
-/* Frescor do último check, derivado do last_check persistido pelo servidor
-   (/api/scan devolve) ou marcado localmente ao fim de um /api/check. */
-function latestCheckMs() {
-  let max = 0;
-  for (const row of state.rows) {
-    const t = Date.parse(row.last_check || "");
-    if (!Number.isNaN(t) && t > max) max = t;
-  }
-  return max;
-}
-
-function relativeChecked(ms) {
-  const sec = Math.floor((Date.now() - ms) / 1000);
-  if (sec < 45) return "checado agora mesmo";
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `checado há ${min} min`;
-  const hours = Math.floor(min / 60);
-  if (hours < 24) return `checado há ${hours} h`;
-  return `checado há ${Math.floor(hours / 24)} d`;
-}
-
 function renderLastCheck() {
   if (!dom.lastCheck) return;
   const max = latestCheckMs();
@@ -196,73 +113,6 @@ function renderLastCheck() {
   dom.lastCheck.title = `Última consulta ao GitHub: ${new Date(max).toLocaleString("pt-BR")}`;
 }
 
-/* ==========================================================================
-   CAMADA A — núcleo puro: formatação, classificação e seleção.
-   Sem document, sem fetch. Tudo parametrizado por (rows, filter, query) com
-   defaults lendo state, para manter as assinaturas dos chamadores e dos testes.
-   ========================================================================== */
-
-/* Fonte única de classificação. statusInfo, countRows e isAttentionRow derivam
-   daqui — antes a mesma regra vivia em 7 lugares e os cards podiam divergir da
-   tabela (linhas não mapeadas eram contadas como "atualizáveis"). */
-function classifyRow(row) {
-  if (row.error) {
-    return { tone: "danger", label: "Erro", detail: "Revisar atividade", isAttention: true, isBehind: false, isReady: false };
-  }
-  if (!row.mapped) {
-    return { tone: "neutral", label: "Sem dono", detail: "Mapear repositório", isAttention: true, isBehind: false, isReady: false };
-  }
-  if (row.behind === true && !row.local_sha) {
-    return { tone: "info", label: "Nunca sincronizado", detail: "Atualizar agora", isAttention: false, isBehind: true, isReady: false };
-  }
-  if (row.behind === true) {
-    return { tone: "warning", label: "Atualizar", detail: "Commit remoto", isAttention: false, isBehind: true, isReady: false };
-  }
-  if (row.behind === false) {
-    return { tone: "success", label: "Em dia", detail: "Commit verificado", isAttention: false, isBehind: false, isReady: true };
-  }
-  return { tone: "neutral", label: "Aguardando check", detail: "Comparar com GitHub", isAttention: false, isBehind: false, isReady: false };
-}
-
-function statusInfo(row) {
-  const kind = classifyRow(row);
-  return { tone: kind.tone, label: kind.label, detail: kind.detail };
-}
-
-function initials(row) {
-  const source = row.owner && row.repo ? `${row.owner}${row.repo}` : row.name || "R";
-  return source.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() || "R";
-}
-
-/* Tag de estado. O tone vem SEMPRE de statusInfo — os dois ramos de renderRow
-   usam este helper, para que "Erro" nunca saia na cor de "info". */
-function statusTag(status) {
-  const variant = status.tone === "neutral" ? "" : ` data-variant="${status.tone}"`;
-  return `<span data-component="tag"${variant} title="${esc(status.detail)}">${esc(status.label)}</span>`;
-}
-
-function artifactLabel(row) {
-  const values = [];
-  if (row.local_dir) values.push("pasta");
-  if (row.zip_path) values.push("ZIP");
-  return values.length ? values.join(" + ") : "sem artefato";
-}
-
-/* Cálculo puro e pintura separados: o mesmo totals serve para os cards e para
-   o botão "Atualizar pendentes", sem escrever no DOM escondido dentro da conta. */
-function computeCounts(rows = state.rows) {
-  const counts = { all: rows.length, behind: 0, ready: 0, unmapped: 0, error: 0, attention: 0 };
-  for (const row of rows) {
-    const kind = classifyRow(row);
-    if (kind.isAttention) counts.attention += 1;
-    if (!row.mapped) counts.unmapped += 1;
-    if (row.error) counts.error += 1;
-    if (kind.isBehind) counts.behind += 1;
-    if (kind.isReady) counts.ready += 1;
-  }
-  return counts;
-}
-
 function paintCounts(counts) {
   $("nav-count").textContent = String(counts.all);
   $("c-all").textContent = String(counts.all);
@@ -272,34 +122,6 @@ function paintCounts(counts) {
   $("sum-ready").textContent = String(counts.ready);
   $("sum-behind").textContent = String(counts.behind);
   $("sum-attention").textContent = String(counts.attention);
-}
-
-function countRows(rows = state.rows) {
-  const counts = computeCounts(rows);
-  paintCounts(counts);
-  return counts;
-}
-
-/* Fila de revisão = sem vínculo OU com erro (os dois pedem ação). Busca vale
-   para as duas zonas; o filtro segmented só filtra a tabela. */
-function isAttentionRow(row) {
-  return classifyRow(row).isAttention;
-}
-
-function matchQuery(row, query = state.query) {
-  const term = String(query || "").trim().toLowerCase();
-  if (!term) return true;
-  const haystack = `${row.name || ""} ${row.owner || ""} ${row.repo || ""} ${row.github_url || ""}`.toLowerCase();
-  return haystack.includes(term);
-}
-
-function visibleRows(rows = state.rows, filter = state.filter, query = state.query) {
-  const test = FILTER_INFO[filter]?.test ?? FILTER_INFO.all.test;
-  return rows.filter((row) => !isAttentionRow(row) && test(row) && matchQuery(row, query));
-}
-
-function queueRows(rows = state.rows, query = state.query) {
-  return rows.filter((row) => isAttentionRow(row) && matchQuery(row, query));
 }
 
 /* ==========================================================================
@@ -895,68 +717,6 @@ function setVariant(element, variant) {
      NETWORK — servidor fora do ar; estado no disco é desconhecido
      HTTP    — o servidor respondeu e recusou; nada foi feito
 */
-/* ==========================================================================
-   CAMADA C — transporte HTTP e casos de uso. ApiError é `class` (escopo lexical)
-   de propósito: os testes leem error.name/code/status, não o símbolo global.
-   ========================================================================== */
-class ApiError extends Error {
-  constructor(message, code, status = 0) {
-    super(message);
-    this.name = "ApiError";
-    this.code = code;
-    this.status = status;
-  }
-
-  /* Indeterminado = não sabemos o que aconteceu no disco. Numa operação
-     destrutiva, tratar isso como falha mente para o usuário. */
-  get indeterminate() {
-    return this.code === "TIMEOUT" || this.code === "NETWORK";
-  }
-}
-
-async function api(path, options = {}, timeoutMs = 90000) {
-  const controller = timeoutMs > 0 ? new AbortController() : null;
-  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
-  try {
-    const request = { ...options };
-    if (!request.signal && controller) request.signal = controller.signal;
-    const response = await fetch(path, request);
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const detail = payload && payload.detail;
-      throw new ApiError(
-        typeof detail === "string" ? detail : `HTTP ${response.status}`,
-        "HTTP",
-        response.status
-      );
-    }
-    return payload;
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    if (error && error.name === "AbortError") throw new ApiError("Tempo esgotado", "TIMEOUT");
-    throw new ApiError(`Servidor local não respondeu: ${error.message}`, "NETWORK");
-  } finally {
-    if (timer) window.clearTimeout(timer);
-  }
-}
-
-/* Reconsulta o GitHub para descobrir o que de fato aconteceu depois de um
-   erro indeterminado. Devolve "desconhecido" quando nem a reconsulta
-   responde — aí, e só aí, cabe dizer que não se sabe. */
-async function settleByRecheck(name) {
-  try {
-    const result = await api(`/api/check?path=${encodeURIComponent(state.base)}`, {}, 60000);
-    const found = (result.items || []).find((entry) => entry.name === name);
-    if (!found) return { known: false };
-    if (found.error) return { known: true, done: false, reason: found.error };
-    if (found.behind === false) return { known: true, done: true };
-    if (found.behind === true) return { known: true, done: false, reason: "o commit remoto ainda não é o local" };
-    return { known: false };
-  } catch {
-    return { known: false };
-  }
-}
-
 async function refreshToken() {
   const dot = dom.tokenDot;
   const fail = (title, detail) => {

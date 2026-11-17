@@ -33,8 +33,13 @@ core/application/
   check.py                   check_all() — saiu de api_check
   update.py                  update_artifact() — saiu de api_update
 core/locks.py                prune_registry() — evicção compartilhada dos 3 locks
-core/{scanner,zipmeta,state,github,updater,settings,contract,sni}.py  inalterados
+core/updater.py              StateStore (porta) + _ModuleStateStore (adaptador padrão)
+core/{scanner,zipmeta,state,github,settings,contract,sni,locks}.py  inalterados
 ```
+
+`update_one`, `replace_zip_file`, `update_zip_only` e `rollback_one` aceitam
+`store=` opcional. O padrão delega aos globais de `updater` (`upd.save_state`),
+preservando os testes antigos; `tests/test_updater_store.py` prova a injeção.
 
 `_deps()` em `app.py` lê os globais do módulo **no momento da chamada**, então os
 testes antigos (`monkeypatch.setattr(appmod, "fetch_remote", ...)` etc.) continuam
@@ -73,6 +78,19 @@ ocorrer, migrar para lock de arquivo (`filelock >= 3.20.1`, CVE-2025-68146).
 | E | roteador hash, `ACTIONS`, confirmações | sim |
 
 `renderUnsafe()` = captura foco/drafts → `computeViewModel()` → `applyViewModel()`.
+
+### Split físico (estágio 7)
+
+Três scripts clássicos, todos `defer`, carregados nesta ordem no `index.html`
+**e** no `load-app.mjs` (o realm é compartilhado; `function` de topo continua
+sendo propriedade do sandbox, `const` fica no escopo lexical):
+
+1. `static/core.js` (A) — formatação, `classifyRow`, `computeCounts`, seleção.
+2. `static/api.js` (C) — `ApiError`, `api`, `settleByRecheck`.
+3. `static/app.js` (B + D + E) — construtores de HTML, adaptador DOM, rotas e `init()`.
+
+`theme.js` continua primeiro e síncrono no `<head>` (CSP). `consumer-fields.mjs`
+lê os três arquivos — a ordem de carga é contrato, não detalhe. Assets em `?v=15`.
 
 ## Gate (toda mudança)
 
