@@ -22,6 +22,28 @@ domain (stdlib)  ←  application (ports)  ←  infrastructure (adapters)
 os casos de uso retornam os modelos de `core/contract.py` para não criar DTOs
 espelhados — registrar sempre que essa exceção for estendida.
 
+## Backend — camadas já implementadas
+
+```
+app.py                       composition root + rotas finas + única tradução de erro
+core/ports.py                Protocol: RepoStore, Remote, ArtifactStore, Discovery
+core/application/
+  deps.py                    AppDeps — implementa as 4 portas (callables injetados)
+  errors.py                  DomainError com `status` (HTTP traduz, domínio não sabe)
+  check.py                   check_all() — saiu de api_check
+  update.py                  update_artifact() — saiu de api_update
+core/locks.py                prune_registry() — evicção compartilhada dos 3 locks
+core/{scanner,zipmeta,state,github,updater,settings,contract,sni}.py  inalterados
+```
+
+`_deps()` em `app.py` lê os globais do módulo **no momento da chamada**, então os
+testes antigos (`monkeypatch.setattr(appmod, "fetch_remote", ...)` etc.) continuam
+funcionando. Os novos testes em `tests/test_application.py` chamam os casos de uso
+diretamente, sem FastAPI, injetando fakes via `AppDeps`.
+
+`_raise_http()` é o único lugar que converte `DomainError`/`ValueError` em
+`HTTPException` — a camada de aplicação não importa FastAPI.
+
 ## Ordem dos locks (não reordenar)
 
 1. `_update_lock(name)` — asyncio, no HTTP (`app.py`)

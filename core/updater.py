@@ -18,6 +18,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from .locks import prune_registry
 from .state import clear_local_sha, load_state, save_state, set_local_sha, state_lock
 
 # Hosts p/ os quais o GITHUB_TOKEN pode ser enviado. Redirect p/ qualquer
@@ -103,9 +104,7 @@ def _lock_for(name: str) -> threading.RLock:
     with _guard:
         lk = _locks.get(name)
         if lk is None:
-            if len(_locks) >= _LOCK_MAX:
-                for old in list(_locks)[: len(_locks) - _LOCK_MAX + 1]:
-                    _locks.pop(old, None)
+            prune_registry(_locks, _LOCK_MAX)
             lk = _locks[name] = threading.RLock()
         return lk
 

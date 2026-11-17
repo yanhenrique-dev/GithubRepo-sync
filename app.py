@@ -4,10 +4,8 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import threading
-import time
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,6 +17,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core import settings
+from core.application.check import check_all
+from core.application.deps import AppDeps
+from core.application.errors import DomainError
+from core.application.update import update_artifact
 from core.contract import (
     CheckResponse,
     FlagResponse,
@@ -40,6 +42,7 @@ from core.github import (
     token_status,
     validate_branch,
 )
+from core.locks import prune_registry
 from core.scanner import parse_github_url, scan_base
 from core.state import (
     load_config,
@@ -80,10 +83,7 @@ def _update_lock(name: str) -> asyncio.Lock:
     with _async_guard:
         lk = _async_locks.get(name)
         if lk is None:
-            if len(_async_locks) >= _LOCK_MAX:
-                # descarta os primeiros não travados (dict preserva ordem de inserção)
-                for k in [k for k, v in _async_locks.items() if not v.locked()][: len(_async_locks) - _LOCK_MAX + 1]:
-                    _async_locks.pop(k, None)
+            prune_registry(_async_locks, _LOCK_MAX, free=lambda value: not value.locked())
             lk = _async_locks[name] = asyncio.Lock()
         return lk
 
@@ -230,6 +230,51 @@ class TokenBody(BaseModel):
     token: str = Field(min_length=1, max_length=255)
 
 
+def _deps() -> AppDeps:
+    """Monta as portas a partir dos globais do módulo, no momento da chamada.
+
+    Manter a leitura aqui (e não no import) preserva os pontos de monkeypatch
+    dos testes: `appmod.scan_base`, `fetch_remote`, `update_one`,
+    `CHECK_ONE_TIMEOUT` etc. continuam sendo honrados.
+    """
+    return AppDeps(
+        scan_base=scan_base,
+        artifact_exists=_artifact_exists,
+        parse_github_url=parse_github_url,
+        load_mapping=load_mapping,
+        save_mapping=save_mapping,
+        load_state=load_state,
+        save_state=save_state,
+        load_config=load_config,
+        state_lock=state_lock,
+        local_sha_for=local_sha_for,
+        set_local_sha=set_local_sha,
+        can_rollback=_can_rollback,
+        fetch_remote=fetch_remote,
+        repo_default_branch=repo_default_branch,
+        invalidate_remote=invalidate_remote,
+        resolve_with_fallback=_fetch_remote_with_fallback,
+        persist_branch=_persist_resolved_branch,
+        update_one=update_one,
+        update_zip_only=update_zip_only,
+        speed_of=_speed_of,
+        log=log,
+        token=settings.github_token(),
+        check_timeout=CHECK_ONE_TIMEOUT,
+        max_check_items=MAX_CHECK_ITEMS,
+        update_remote_timeout=UPDATE_REMOTE_TIMEOUT,
+    )
+
+
+def _raise_http(exc: Exception) -> None:
+    """Único lugar que traduz erro de domínio para HTTP (a fronteira)."""
+    if isinstance(exc, DomainError):
+        raise HTTPException(exc.status, str(exc)) from exc
+    if isinstance(exc, ValueError):
+        raise HTTPException(400, str(exc)) from exc
+    raise HTTPException(502, str(exc)) from exc
+
+
 def resolve_base(path: str) -> Path:
     if not isinstance(path, str) or not path.strip():
         raise HTTPException(400, "Informe o caminho da pasta.")
@@ -309,86 +354,9 @@ async def api_scan(path: str):
 async def api_check(path: str):
     b = resolve_base(path)
     try:
-        items = [i for i in await asyncio.to_thread(scan_base, b) if i["mapped"]]
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-    if len(items) > MAX_CHECK_ITEMS:
-        raise HTTPException(400, f"Limite de {MAX_CHECK_ITEMS} repos por check excedido.")
-    if not items:
-        return {"path": str(b), "items": []}
-    with state_lock(b):
-        check_config = load_config(b)
-    check_zip_only = check_config["zip_only"]
-    sem = asyncio.Semaphore(5)
-
-    async def _one(it: dict) -> dict:
-        async with sem:
-            t0 = time.monotonic()
-            try:
-                remote, resolved_branch = await _fetch_remote_with_fallback(it, CHECK_ONE_TIMEOUT)
-                remote = {**remote, "branch": resolved_branch}
-                _persist_resolved_branch(b, it, resolved_branch)
-            except TimeoutError:
-                return {**it, "error": f"Tempo esgotado ({CHECK_ONE_TIMEOUT:.0f}s) consultando GitHub"}
-            except Exception as exc:  # noqa: BLE001 - erro por linha, não derruba tudo
-                return {**it, "error": str(exc)}
-            with state_lock(b):
-                current_state = load_state(b)
-            mode = check_zip_only
-            selected_exists = _artifact_exists(it, mode)
-            other_exists = _artifact_exists(it, not mode)
-            local_sha = local_sha_for(
-                current_state, it["name"], mode, other_exists, selected_exists
-            )
-            elapsed = time.monotonic() - t0
-            if elapsed > 10:
-                log(f"CHECK lento: {it['name']} levou {elapsed:.1f}s.")
-            merged = {
-                **it,
-                **remote,
-                "local_sha": local_sha,
-                "behind": local_sha != remote["remote_sha"] if selected_exists else None,
-                "can_rollback": _can_rollback(b, current_state, it["name"], mode),
-            }
-            canon = remote.get("canonical_url")
-            if canon and canon != it.get("github_url"):
-                try:
-                    with state_lock(b):
-                        mapping = load_mapping(b)
-                        current = mapping.get(it["name"])
-                        if isinstance(current, dict) and current.get("url") == it.get("github_url"):
-                            current["url"] = canon
-                            save_mapping(b, mapping)
-                    merged["github_url"] = canon
-                    parsed = parse_github_url(canon)
-                    if parsed:
-                        merged["owner"], merged["repo"] = parsed
-                    log(f"RENAME {it['name']}: {it.get('github_url')} -> {canon}")
-                except (OSError, TypeError, ValueError) as exc:
-                    log(f"RENAME {it['name']} não persistido: {exc}")
-            return merged
-
-    out = list(await asyncio.gather(*(_one(it) for it in items)))
-    checked_at = datetime.now(UTC).isoformat()
-    try:
-        with state_lock(b):
-            latest_state = load_state(b)
-            changed = False
-            for item in out:
-                if item.get("error"):
-                    continue
-                entry = latest_state.get(item["name"], {})
-                if not isinstance(entry, dict):
-                    entry = {}
-                entry["last_check"] = checked_at
-                latest_state[item["name"]] = entry
-                changed = True
-            if changed:
-                save_state(b, latest_state)
-    except (OSError, ValueError) as exc:
-        log(f"CHECK estado não persistido: {exc}")
-    log(f"CHECK {b} -> {len(out)} repos.")
-    return {"path": str(b), "items": out}
+        return await check_all(b, _deps())
+    except (DomainError, ValueError) as exc:
+        _raise_http(exc)
 
 
 @app.post("/api/map", response_model=OkResponse)
@@ -494,66 +462,9 @@ async def api_update(body: UpdateBody):
     _check_name(body.name)
     async with _update_lock(body.name):
         try:
-            items = {i["name"]: i for i in await asyncio.to_thread(scan_base, b)}
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        it = items.get(body.name)
-        if it is None or not it["mapped"]:
-            raise HTTPException(400, f"{body.name} não mapeado para GitHub.")
-        token = settings.github_token()
-        try:
-            remote, branch = await _fetch_remote_with_fallback(it, UPDATE_REMOTE_TIMEOUT)
-            _persist_resolved_branch(b, it, branch)
-        except TimeoutError:
-            raise HTTPException(504, "Tempo esgotado consultando GitHub.")
-        except ValueError:
-            raise HTTPException(502, f"Falha ao consultar GitHub: branch {it['branch']} não existe.")
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(502, f"Falha ao consultar GitHub: {exc}")
-        with state_lock(b):
-            config = load_config(b)
-            zip_only = config["zip_only"]
-            make_backup = config["backup"]
-        try:
-            stats: dict = {"remote_sha": remote["remote_sha"]}
-            if zip_only:
-                res = await asyncio.to_thread(
-                    update_zip_only,
-                    b,
-                    body.name,
-                    remote["zipball_url"],
-                    token,
-                    make_backup,
-                    stats,
-                )
-            else:
-                res = await asyncio.to_thread(
-                    update_one,
-                    b,
-                    body.name,
-                    it["owner"],
-                    it["repo"],
-                    branch,
-                    remote["zipball_url"],
-                    token,
-                    make_backup,
-                    stats,
-                )
-            res.update(stats)
-            res["speed_bps"] = _speed_of(stats)
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(502, f"Falha ao atualizar: {exc}")
-        invalidate_remote(it["owner"], it["repo"], branch)  # type: ignore[arg-type]
-        with state_lock(b):
-            state = load_state(b)
-            if local_sha_for(state, body.name, zip_only) != remote["remote_sha"]:
-                set_local_sha(state, body.name, remote["remote_sha"], zip_only=zip_only)
-                save_state(b, state)
-        log(f"UPDATE {body.name} OK backup={res['backup']} "
-            f"dl={res.get('download_bytes') or '?'}B "
-            f"{res.get('speed_bps') or '?'}B/s "
-            f"old={res.get('old_bytes') or '?'}B new={res.get('new_bytes') or '?'}B")
-        return {"ok": True, **res, "remote_sha": remote["remote_sha"], "zip_only": zip_only}
+            return await update_artifact(b, body.name, _deps())
+        except (DomainError, ValueError) as exc:
+            _raise_http(exc)
 
 
 @app.post("/api/rollback", response_model=RollbackResponse)

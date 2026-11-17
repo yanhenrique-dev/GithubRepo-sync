@@ -8,6 +8,8 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from .locks import prune_registry
+
 _state_guard = threading.Lock()
 _state_locks: dict[str, threading.RLock] = {}
 # Bound: bases descartadas não carregam mais locks depois do cap.
@@ -28,10 +30,7 @@ def state_lock(base: Path):
     with _state_guard:
         lock = _state_locks.get(key)
         if lock is None:
-            if len(_state_locks) >= _STATE_LOCK_MAX:
-                # sem locked() público em RLock: evicta os mais antigos (ordem de inserção)
-                for old in list(_state_locks)[: len(_state_locks) - _STATE_LOCK_MAX + 1]:
-                    _state_locks.pop(old, None)
+            prune_registry(_state_locks, _STATE_LOCK_MAX)
             lock = _state_locks[key] = threading.RLock()
     with lock:
         yield
