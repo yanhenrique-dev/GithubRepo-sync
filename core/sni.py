@@ -31,6 +31,7 @@ _NODE_XML = f"""
     <property name="Id" type="s" access="read"/>
     <property name="Category" type="s" access="read"/>
     <property name="Status" type="s" access="read"/>
+    <property name="IconName" type="s" access="read"/>
     <property name="IconThemePath" type="s" access="read"/>
     <property name="IconPixmap" type="a(iiay)" access="read"/>
     <property name="Title" type="s" access="read"/>
@@ -131,6 +132,14 @@ class SniIcon:
         self._regs.append(
             bus.register_object(MENU_PATH, menu_iface, self._menu_call, None, None)
         )
+        # Registrar após o MainLoop girar: o watcher pode ainda estar
+        # inicializando no instante em que o nome é adquirido.
+        GLib.timeout_add(250, self._register)
+
+    def _register(self) -> bool:
+        bus = self._bus
+        if bus is None:
+            return True
         try:
             bus.call_sync(
                 WATCHER_NAME,
@@ -143,8 +152,13 @@ class SniIcon:
                 3000,
                 None,
             )
-        except Exception:
-            pass
+            bus.emit_signal(None, ITEM_PATH, SNI_IFACE, "NewIcon", None)
+            bus.emit_signal(None, ITEM_PATH, SNI_IFACE, "NewStatus", GLib.Variant("(s)", ("Active",)))
+            bus.emit_signal(None, MENU_PATH, MENU_IFACE, "LayoutUpdated", GLib.Variant("(u)", (1,)))
+        except Exception as exc:
+            print(f"RepoRefresh: falha ao registrar ícone na bandeja: {exc}", flush=True)
+            return True  # tenta de novo
+        return False  # registrado: não agenda outra tentativa
 
     def _sni_prop(self, _bus, _sender, _path, iface, prop):
         if iface != SNI_IFACE:
@@ -155,6 +169,8 @@ class SniIcon:
             return GLib.Variant("s", "ApplicationStatus")
         if prop == "Status":
             return GLib.Variant("s", "Active")
+        if prop == "IconName":
+            return GLib.Variant("s", "")
         if prop == "IconThemePath":
             return GLib.Variant("s", "")
         if prop == "IconPixmap":

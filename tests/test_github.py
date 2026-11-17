@@ -140,3 +140,21 @@ def test_token_status_401_and_cache(monkeypatch):
     st2 = _run(gh.token_status())
     assert st2 == st
     assert len(clients) == 1
+
+
+def test_429_vira_mensagem_acionavel():
+    class Resp:
+        status_code = 429
+        text = "too many requests"
+
+    with pytest.raises(RuntimeError, match="Configure um token em Preferências"):
+        gh._check_rate_limit(Resp())
+
+
+def test_403_rate_limit_tambem_vira_mensagem_acionavel():
+    class Resp:
+        status_code = 403
+        text = "API rate limit exceeded"
+
+    with pytest.raises(RuntimeError, match="Configure um token em Preferências"):
+        gh._check_rate_limit(Resp())

@@ -195,11 +195,18 @@ async def _suggest_exact(q: str) -> list[dict]:
         return []
 
 
+RATE_LIMIT_MSG = (
+    "Rate limit do GitHub atingido (60 consultas por hora sem token). "
+    "Configure um token em Preferências → Conexão com o GitHub ou aguarde o reset da cota."
+)
+
+
 def _check_rate_limit(resp: httpx.Response) -> None:
-    if resp.status_code == 403 and "rate limit" in resp.text.lower():
-        raise RuntimeError("Rate limit estourado. Defina GITHUB_TOKEN no .env")
+    """Traduz 403/429 em uma mensagem acionável, em vez do erro cru do httpx."""
+    if resp.status_code == 429 or (resp.status_code == 403 and "rate limit" in resp.text.lower()):
+        raise RuntimeError(RATE_LIMIT_MSG)
     if resp.status_code == 401:
-        raise RuntimeError("GITHUB_TOKEN inválido.")
+        raise RuntimeError("Token do GitHub inválido. Verifique em Preferências.")
 
 
 async def suggest_repos(query: str, limit: int = 5) -> list[dict]:
@@ -293,8 +300,12 @@ async def fetch_remote(owner: str, repo: str, branch: str = "main") -> dict:
         commit_resp = await client.get(f"{API}/repos/{owner}/{repo}/commits/{branch_q}")
         if commit_resp.status_code in (404, 422):
             raise ValueError(f"Repo ou branch não existe: {key}")
-        if commit_resp.status_code == 403 and "rate limit" in commit_resp.text.lower():
-            raise RuntimeError("Rate limit do GitHub estourado. Defina GITHUB_TOKEN no .env")
+        # Só a cota muda aqui: 401 continua virando HTTPStatusError (comportamento
+        # existente, coberto por teste). A mensagem de cota é acionável.
+        if commit_resp.status_code == 429 or (
+            commit_resp.status_code == 403 and "rate limit" in commit_resp.text.lower()
+        ):
+            raise RuntimeError(RATE_LIMIT_MSG)
         commit_resp.raise_for_status()
         commit = commit_resp.json()
 
