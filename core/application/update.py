@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core import progress
 from core.application.deps import AppDeps
 from core.application.errors import (
     RemoteBranchMissing,
@@ -70,8 +71,12 @@ async def update_artifact(base: Path, name: str, deps: AppDeps) -> dict:
         res.update(stats)
         res["speed_bps"] = deps.speed_of(stats)
     except Exception as exc:  # noqa: BLE001
+        progress.clear(name)
         raise UpdateFailed(f"Falha ao atualizar: {exc}") from exc
 
+    # phase "done" já foi marcado pelo download; remove o registro para não
+    # acumular entradas entre sessões de atualização.
+    progress.clear(name)
     deps.invalidate_remote(it["owner"], it["repo"], branch)  # type: ignore[arg-type]
     with deps.state_lock(base):
         state = deps.load_state(base)

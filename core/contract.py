@@ -176,6 +176,20 @@ class FlagResponse(BaseModel):
     backup: bool | None = None
 
 
+class ProgressResponse(BaseModel):
+    """Progresso do download em curso (ou `active: false` se nada está baixando).
+
+    State de UI, nunca persistido. O token e caminhos locais não aparecem aqui.
+    """
+
+    active: bool
+    name: str | None = None
+    phase: str | None = None
+    downloaded: int = 0
+    total: int | None = None
+    percent: float | None = None
+
+
 # ---------------------------------------------------------------------------
 # esquema de item, derivado dos modelos
 # ---------------------------------------------------------------------------

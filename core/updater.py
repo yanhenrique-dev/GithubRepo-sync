@@ -21,6 +21,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from . import progress
 from .locks import prune_registry
 from .state import clear_local_sha, load_state, save_state, set_local_sha, state_lock
 
@@ -219,7 +220,10 @@ def download_zip(
     token: str = "",
     stats: dict | None = None,
     tmp_parent: Path | None = None,
+    progress_name: str | None = None,
 ) -> Path:
+    if progress_name:
+        progress.start(progress_name)
     _check_https_host(url)
     tmpdir = Path(tempfile.mkdtemp(prefix=".alldown-", dir=str(tmp_parent) if tmp_parent else None))
     tmp = tmpdir / "src.zip"
@@ -249,12 +253,16 @@ def download_zip(
                     announced = 0
                 if announced > _MAX_BYTES:
                     raise ValueError(f"Download grande demais ({announced} bytes)")
+                if progress_name:
+                    progress.update(progress_name, 0, announced or None)
                 total = 0
                 t0 = time.monotonic()
                 with tmp.open("wb") as fh:
                     for chunk in resp.iter_bytes(65536):
                         fh.write(chunk)
                         total += len(chunk)
+                        if progress_name:
+                            progress.update(progress_name, total, announced or None)
                         if total > _MAX_BYTES:
                             raise ValueError(f"Download passou de {_MAX_BYTES} bytes")
                         if time.monotonic() - t0 > _DOWNLOAD_TIMEOUT:
@@ -266,11 +274,17 @@ def download_zip(
         else:
             raise ValueError("Redirects demais")
     except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
+        if progress_name:
+            progress.fail(progress_name)
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise
     if total < 4 or not zipfile.is_zipfile(tmp):
+        if progress_name:
+            progress.fail(progress_name)
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise ValueError("Download não é um .zip válido")
+    if progress_name:
+        progress.finish(progress_name)
     return tmp
 
 
@@ -393,7 +407,9 @@ def update_one(
         if target.exists() and not target.is_dir():
             raise ValueError(f"{name} existe e não é pasta")
 
-        zip_path = download_zip(zip_url, token, stats=stats, tmp_parent=base)
+        zip_path = download_zip(
+            zip_url, token, stats=stats, tmp_parent=base, progress_name=name
+        )
         work: Path | None = None
         try:
             work = Path(tempfile.mkdtemp(prefix=f".{name}.alldown-", dir=str(base)))
@@ -547,7 +563,9 @@ def update_zip_only(
     validate_name(name)
     target = _confine(base, f"{name}.zip")
     old_bytes = target.stat().st_size if target.is_file() and not target.is_symlink() else None
-    zip_path = download_zip(zip_url, token, stats=stats, tmp_parent=base)
+    zip_path = download_zip(
+        zip_url, token, stats=stats, tmp_parent=base, progress_name=name
+    )
     try:
         if not zipfile.is_zipfile(zip_path):
             raise ValueError("Download não é um .zip válido")

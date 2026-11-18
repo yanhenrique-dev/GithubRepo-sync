@@ -92,6 +92,15 @@ sendo propriedade do sandbox, `const` fica no escopo lexical):
 `theme.js` continua primeiro e síncrono no `<head>` (CSP). `consumer-fields.mjs`
 lê os três arquivos — a ordem de carga é contrato, não detalhe. Assets em `?v=15`.
 
+## Progresso de download
+
+`core/progress.py` mantém um registry **volátil** por repo (`start/update/finish/fail/clear`).
+`download_zip` reporta chunks via `progress_name=name`, repassado por `update_one` e
+`update_zip_only`. `GET /api/progress` (`ProgressResponse`) devolve o download ativo
+mais recente com `percent`; o front faz polling de 250 ms só enquanto `state.busy`,
+troca a barra para `data-state="determinate"` e mostra "Baixando X de Y".
+Nada é persistido — é estado de UI, não de domínio. Assets em `?v=16`.
+
 ## Gate (toda mudança)
 
 ```bash

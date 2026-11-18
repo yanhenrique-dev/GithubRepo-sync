@@ -72,7 +72,7 @@ def test_update_zip_only_serializa_o_payload_do_helper(tmp_path, monkeypatch):
     (tmp_path / "repo.zip").write_bytes(b"conteudo antigo")
     stats: dict = {}
 
-    def fake_download_zip(url, token="", stats=None, tmp_parent=None):  # noqa: ANN001, ARG001
+    def fake_download_zip(url, token="", stats=None, tmp_parent=None, progress_name=None):  # noqa: ANN001, ARG001
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as archive:
             archive.writestr("repo-abc/README.md", "novo conteudo")
@@ -219,7 +219,7 @@ def test_update_real_satisfaz_o_contrato(client, monkeypatch):
     async def fake_fetch(item, timeout):  # noqa: ANN001, ARG001
         return {"remote_sha": "c" * 40, "zipball_url": "https://codeload.github.com/o/r/zip/x"}, "main"
 
-    def fake_download_zip(url, token="", stats=None, tmp_parent=None):  # noqa: ANN001, ARG001
+    def fake_download_zip(url, token="", stats=None, tmp_parent=None, progress_name=None):  # noqa: ANN001, ARG001
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as archive:
             archive.writestr("widget-abc/README.md", "novo")

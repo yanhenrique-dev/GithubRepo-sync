@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 import core.github as gh
+from core import progress
 
 
 @pytest.fixture(autouse=True)
@@ -17,7 +18,9 @@ def _isolate(tmp_path, monkeypatch):
     gh._cache.clear()
     gh._rate_cache.clear()
     gh._branch_cache.clear()
+    progress.reset()
     yield
     gh._cache.clear()
     gh._rate_cache.clear()
     gh._branch_cache.clear()
+    progress.reset()

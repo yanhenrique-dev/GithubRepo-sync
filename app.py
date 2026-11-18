@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from core import settings
+from core import progress, settings
 from core.application.check import check_all
 from core.application.deps import AppDeps
 from core.application.errors import DomainError
@@ -27,6 +27,7 @@ from core.contract import (
     HealthResponse,
     LogResponse,
     OkResponse,
+    ProgressResponse,
     RollbackResponse,
     ScanResponse,
     SuggestResponse,
@@ -488,6 +489,11 @@ def api_health():
 @app.get("/api/log", response_model=LogResponse)
 def api_log():
     return {"lines": list(LOG)}
+
+
+@app.get("/api/progress", response_model=ProgressResponse)
+def api_progress():
+    return progress.current()
 
 
 @app.get("/api/token", response_model=TokenStatus)

@@ -454,6 +454,69 @@
         "title": "OkResponse",
         "type": "object"
       },
+      "ProgressResponse": {
+        "description": "Progresso do download em curso (ou `active: false` se nada está baixando).\n\nState de UI, nunca persistido. O token e caminhos locais não aparecem aqui.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "downloaded": {
+            "default": 0,
+            "title": "Downloaded",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percent"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "active"
+        ],
+        "title": "ProgressResponse",
+        "type": "object"
+      },
       "RollbackResponse": {
         "properties": {
           "name": {
@@ -1162,6 +1225,24 @@
           }
         },
         "summary": "Api Mode"
+      }
+    },
+    "/api/progress": {
+      "get": {
+        "operationId": "api_progress_api_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Api Progress"
       }
     },
     "/api/rollback": {

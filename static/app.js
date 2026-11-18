@@ -693,6 +693,8 @@ function setBusy(value) {
   dom.syncState.dataset.tone = value ? "busy" : "ok";
   dom.syncLabel.textContent = value ? "processando" : "pronto";
   dom.statusProgress.hidden = !value;
+  if (value) startProgressPolling();
+  else stopProgressPolling();
   // aria-busy: esqueleto é só visual, sem isso leitor de tela não sabe que a tabela
   // está carregando (WCAG 4.1.3). data-busy só baixa opacidade e bloqueia ponteiro.
   const table = document.getElementById("repo-table");
@@ -797,6 +799,44 @@ async function refreshLog() {
   } catch {
     /* o log é best-effort */
   }
+}
+
+/* Progresso do download: polling leve enquanto a app está ocupada. Nada é
+   persistido; se a consulta falhar, a barra volta a indeterminada. */
+let progressTimer = null;
+
+async function refreshProgress() {
+  if (!state.busy) return;
+  try {
+    const info = await api("/api/progress", {}, 3000);
+    const bar = dom.statusProgress;
+    if (!bar) return;
+    if (info.active) {
+      const total = info.total ? ` de ${formatSize(info.total)}` : "";
+      dom.statusText.textContent = `Baixando ${info.name || "repositório"} · ${formatSize(info.downloaded)}${total}`;
+      bar.dataset.state = "determinate";
+      const fill = bar.querySelector?.("[data-slot=progress-bar-fill]");
+      if (fill && info.percent != null) fill.style.width = `${info.percent}%`;
+    } else {
+      bar.dataset.state = "indeterminate";
+    }
+  } catch {
+    if (dom.statusProgress) dom.statusProgress.dataset.state = "indeterminate";
+  }
+  if (state.busy) progressTimer = window.setTimeout(refreshProgress, 250);
+}
+
+function startProgressPolling() {
+  if (progressTimer != null || typeof window.setTimeout !== "function") return;
+  progressTimer = window.setTimeout(refreshProgress, 150);
+}
+
+function stopProgressPolling() {
+  if (progressTimer != null && typeof window.clearTimeout === "function") {
+    window.clearTimeout(progressTimer);
+  }
+  progressTimer = null;
+  if (dom.statusProgress) dom.statusProgress.dataset.state = "indeterminate";
 }
 
 async function doScan(options = {}) {
@@ -911,8 +951,9 @@ async function doUpdate(name, quiet = false) {
     if (result.zip_only) row.zip_path = result.path;
     else row.local_dir = result.path;
     const packageSize = `${formatSize(result.old_bytes)} → ${formatSize(result.new_bytes)}`;
-    const backupNote = result.backup ? ` Backup salvo em .bak — você pode reverter.` : ` Sem backup: esta troca não pode ser revertida.`;
-    say(`${name} agora está fiel ao upstream. ${packageSize}.${backupNote}`, "success", true);
+    const transfer = result.download_bytes ? ` · ${formatSize(result.download_bytes)} transferidos` : "";
+    const backupNote = result.backup ? " Backup em .bak." : " Sem backup.";
+    say(`${name}: fiel ao upstream · ${packageSize}${transfer}.${backupNote}`, "success", true);
     return true;
   } catch (error) {
     // Tempo esgotado não é sinônimo de fracasso: o servidor pode ter

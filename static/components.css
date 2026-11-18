@@ -782,6 +782,17 @@
   background: var(--ds-accent-solid);
   animation: ds-progress 1.4s var(--ds-ease-out) infinite;
 }
+[data-component="progress-bar"][data-state="determinate"]::after {
+  display: none;
+}
+[data-slot="progress-bar-fill"] {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ds-accent-solid);
+  transition: width 140ms linear;
+}
 @keyframes ds-progress {
   0% { transform: translateX(-110%); }
   100% { transform: translateX(320%); }
