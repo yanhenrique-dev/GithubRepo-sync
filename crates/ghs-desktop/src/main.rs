@@ -1,7 +1,8 @@
 //! GithubRepo-sync desktop — frontend nativo em GPUI Kit 1.1.0.
 //!
-//! M5/M6 em andamento: shell com Biblioteca, Atividade e Preferências ligado ao
-//! backend Rust local (scan/check/update/rollback/token/config).
+//! M5/M6: shell com Biblioteca (DataTable virtual, filtros/busca, fila Para
+//! revisar, mapeamento inline com sugestões, progresso em tempo real),
+//! Atividade e Preferências ligado ao backend Rust local.
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
@@ -14,15 +15,21 @@ use ghs_adapters::state::FsStateStore;
 use ghs_adapters::updater::FsArtifactUpdater;
 use ghs_application::ports::SettingsStore;
 use ghs_application::{AppService, LogBus, ProgressBus};
-use ghs_domain::models::{CheckedItem, ScannedItem, TokenStatus};
+use ghs_desktop::model::{
+    Filter, StatusKind, compute_counts, format_size, review_rows, short_sha, status_detail,
+    status_kind, suggestion_query, visible_rows,
+};
+use ghs_domain::models::{CheckedItem, ProgressResponse, ScannedItem, Suggestion, TokenStatus};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
-    input::{Input, InputState},
+    input::{Input, InputEvent, InputState},
     label::Label,
     notification::NotificationType,
+    progress::Progress,
     switch::Switch,
+    table::{Column, DataTable, TableDelegate, TableState},
     tag::Tag,
 };
 use gpui_kit::prelude::*;
@@ -41,6 +48,177 @@ enum ConfirmAction {
     Rollback(String),
 }
 
+#[derive(Clone)]
+enum TableAction {
+    Update(String),
+    Rollback(String),
+    Map(String),
+}
+
+struct LibraryTableDelegate {
+    rows: Vec<ScannedItem>,
+    checked: HashMap<String, CheckedItem>,
+    columns: Vec<Column>,
+    actions: tokio::sync::mpsc::UnboundedSender<TableAction>,
+}
+
+impl LibraryTableDelegate {
+    fn new(actions: tokio::sync::mpsc::UnboundedSender<TableAction>) -> Self {
+        Self {
+            rows: Vec::new(),
+            checked: HashMap::new(),
+            columns: vec![
+                Column::new("repo", "Repositório").width(230.).sortable(),
+                Column::new("status", "Estado").width(140.),
+                Column::new("branch", "Branch").width(110.),
+                Column::new("local", "Local").width(85.),
+                Column::new("remote", "Remoto").width(85.),
+                Column::new("actions", "Ações").width(250.),
+            ],
+            actions,
+        }
+    }
+
+    fn set_data(&mut self, rows: Vec<ScannedItem>, checked: HashMap<String, CheckedItem>) {
+        self.rows = rows;
+        self.checked = checked;
+    }
+}
+
+impl TableDelegate for LibraryTableDelegate {
+    fn columns_count(&self, _: &App) -> usize {
+        self.columns.len()
+    }
+
+    fn rows_count(&self, _: &App) -> usize {
+        self.rows.len()
+    }
+
+    fn column(&self, col_ix: usize, _: &App) -> Column {
+        self.columns[col_ix].clone()
+    }
+
+    fn render_td(
+        &mut self,
+        row_ix: usize,
+        col_ix: usize,
+        _: &mut Window,
+        cx: &mut Context<TableState<Self>>,
+    ) -> impl IntoElement {
+        let Some(item) = self.rows.get(row_ix).cloned() else {
+            return div().into_any_element();
+        };
+        let checked = self.checked.get(&item.name).cloned();
+        let theme = cx.theme();
+        match col_ix {
+            0 => {
+                let sub = match (&item.owner, &item.repo) {
+                    (Some(owner), Some(repo)) => format!("{owner}/{repo}"),
+                    _ => item
+                        .suggested_repo
+                        .clone()
+                        .unwrap_or_else(|| "sem vínculo".to_string()),
+                };
+                v_flex()
+                    .gap_1()
+                    .child(Label::new(item.name.clone()))
+                    .child(Label::new(sub).text_xs().text_color(theme.muted_foreground))
+                    .into_any_element()
+            }
+            1 => {
+                let kind = status_kind(&item, checked.as_ref());
+                let detail = status_detail(&item, checked.as_ref());
+                let tag = match kind {
+                    StatusKind::Error => Tag::danger().small().child(kind.label()),
+                    StatusKind::Unmapped => Tag::warning().small().child(kind.label()),
+                    StatusKind::Behind => Tag::warning().small().child(kind.label()),
+                    StatusKind::Ready => Tag::success().small().child(kind.label()),
+                    StatusKind::Pending => Tag::secondary().small().child(kind.label()),
+                };
+                v_flex()
+                    .gap_1()
+                    .child(tag)
+                    .child(
+                        Label::new(detail)
+                            .text_xs()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .into_any_element()
+            }
+            2 => Label::new(item.branch.clone()).text_xs().into_any_element(),
+            3 => Label::new(short_sha(item.local_sha.as_deref()))
+                .text_xs()
+                .into_any_element(),
+            4 => Label::new(short_sha(
+                checked.as_ref().and_then(|c| c.remote_sha.as_deref()),
+            ))
+            .text_xs()
+            .into_any_element(),
+            5 => {
+                let sender = self.actions.clone();
+                let can_rollback = checked
+                    .as_ref()
+                    .map(|c| c.item.can_rollback)
+                    .unwrap_or(item.can_rollback);
+                if !item.mapped {
+                    let name = item.name.clone();
+                    let sender_map = sender.clone();
+                    return Button::new(format!("row-map-{}", item.name))
+                        .primary()
+                        .small()
+                        .label("Mapear")
+                        .on_click(move |_, _, _| {
+                            let _ = sender_map.send(TableAction::Map(name.clone()));
+                        })
+                        .into_any_element();
+                }
+                let name_update = item.name.clone();
+                let name_rollback = item.name.clone();
+                let mut actions = h_flex().gap_1().items_center();
+                let sender_update = sender.clone();
+                actions = actions.child(
+                    Button::new(format!("row-update-{}", item.name))
+                        .primary()
+                        .small()
+                        .label("Atualizar")
+                        .on_click(move |_, _, _| {
+                            let _ = sender_update.send(TableAction::Update(name_update.clone()));
+                        }),
+                );
+                if can_rollback {
+                    let sender_rollback = sender;
+                    actions = actions.child(
+                        Button::new(format!("row-rollback-{}", item.name))
+                            .warning()
+                            .small()
+                            .label("Reverter")
+                            .on_click(move |_, _, _| {
+                                let _ = sender_rollback
+                                    .send(TableAction::Rollback(name_rollback.clone()));
+                            }),
+                    );
+                }
+                actions.into_any_element()
+            }
+            _ => div().into_any_element(),
+        }
+    }
+
+    fn cell_label(&self, row_ix: usize, col_ix: usize, _: &App) -> Option<SharedString> {
+        let item = self.rows.get(row_ix)?;
+        let checked = self.checked.get(&item.name);
+        let text = match col_ix {
+            0 => item.name.clone(),
+            1 => status_kind(item, checked).label().to_string(),
+            2 => item.branch.clone(),
+            3 => short_sha(item.local_sha.as_deref()),
+            4 => short_sha(checked.and_then(|c| c.remote_sha.as_deref())),
+            _ => String::new(),
+        };
+        Some(text.into())
+    }
+}
+
 struct GithubRepoSyncApp {
     service: Arc<AppService>,
     runtime: Arc<tokio::runtime::Runtime>,
@@ -48,6 +226,9 @@ struct GithubRepoSyncApp {
     dark: bool,
     path_input: Entity<InputState>,
     token_input: Entity<InputState>,
+    search_input: Entity<InputState>,
+    map_url_input: Entity<InputState>,
+    map_branch_input: Entity<InputState>,
     base_path: String,
     rows: Vec<ScannedItem>,
     checked: HashMap<String, CheckedItem>,
@@ -56,10 +237,21 @@ struct GithubRepoSyncApp {
     zip_only: bool,
     backup: bool,
     shortcuts: bool,
+    filter: Filter,
+    search: String,
+    map_target: Option<String>,
+    map_suggestions: Vec<Suggestion>,
+    map_busy: bool,
+    progress: Option<ProgressResponse>,
     busy: bool,
     status: String,
     confirm: Option<ConfirmAction>,
+    table_state: Entity<TableState<LibraryTableDelegate>>,
+    subscriptions: Vec<Subscription>,
     task: Option<Task<()>>,
+    action_task: Option<Task<()>>,
+    progress_task: Option<Task<()>>,
+    map_task: Option<Task<()>>,
 }
 
 impl GithubRepoSyncApp {
@@ -71,6 +263,7 @@ impl GithubRepoSyncApp {
         let discovery = Arc::new(FsDiscovery::new(state_store.clone()));
         let github = Arc::new(ReqwestGitHubClient::new(settings.clone()));
         let progress = Arc::new(ProgressBus::new());
+        let progress_for_bridge = progress.clone();
         let updater = Arc::new(FsArtifactUpdater::new(
             state_store.clone(),
             progress.clone(),
@@ -91,10 +284,7 @@ impl GithubRepoSyncApp {
                 .build()
                 .expect("tokio runtime"),
         );
-        let token_status = TokenStatus {
-            configured: false,
-            ..TokenStatus::default()
-        };
+        let token_status = TokenStatus::default();
         let path_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Cole o caminho da pasta de repositórios…")
         });
@@ -103,6 +293,15 @@ impl GithubRepoSyncApp {
                 .masked(true)
                 .placeholder("ghp_… ou github_pat_…")
         });
+        let search_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Buscar por nome, dono ou repo…"));
+        let map_url_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/owner/repo"));
+        let map_branch_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("branch (opcional)"));
+        let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TableAction>();
+        let table_state =
+            cx.new(|cx| TableState::new(LibraryTableDelegate::new(action_tx), window, cx));
         let mut app = Self {
             service,
             runtime,
@@ -110,6 +309,9 @@ impl GithubRepoSyncApp {
             dark: true,
             path_input,
             token_input,
+            search_input,
+            map_url_input,
+            map_branch_input,
             base_path: String::new(),
             rows: Vec::new(),
             checked: HashMap::new(),
@@ -118,11 +320,74 @@ impl GithubRepoSyncApp {
             zip_only: false,
             backup: true,
             shortcuts: true,
+            filter: Filter::All,
+            search: String::new(),
+            map_target: None,
+            map_suggestions: Vec::new(),
+            map_busy: false,
+            progress: None,
             busy: false,
             status: "Pronto.".to_string(),
             confirm: None,
+            table_state,
+            subscriptions: Vec::new(),
             task: None,
+            action_task: None,
+            progress_task: None,
+            map_task: None,
         };
+
+        let search_sub = cx.subscribe(&app.search_input, |this, _input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.search = this.search_input.read(cx).value().to_string();
+                this.sync_table(cx);
+                cx.notify();
+            }
+        });
+        app.subscriptions.push(search_sub);
+
+        app.action_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut rx = action_rx;
+            while let Some(action) = rx.recv().await {
+                let _ = this.update_in(cx, |this, window, cx| match action {
+                    TableAction::Update(name) => {
+                        this.confirm = Some(ConfirmAction::Update(name));
+                        cx.notify();
+                    }
+                    TableAction::Rollback(name) => {
+                        this.confirm = Some(ConfirmAction::Rollback(name));
+                        cx.notify();
+                    }
+                    TableAction::Map(name) => this.open_map(name, window, cx),
+                });
+            }
+        }));
+
+        let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel::<ProgressResponse>();
+        let bridge_runtime = app.runtime.clone();
+        bridge_runtime.spawn(async move {
+            let mut sub = progress_for_bridge.subscribe();
+            loop {
+                match sub.recv().await {
+                    Ok(event) => {
+                        if progress_tx.send(event).is_err() {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+        app.progress_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut rx = progress_rx;
+            while let Some(event) = rx.recv().await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.on_progress(event, window, cx);
+                });
+            }
+        }));
+
         let service = app.service.clone();
         let runtime = app.runtime.clone();
         app.task = Some(cx.spawn(async move |this, cx| {
@@ -147,6 +412,14 @@ impl GithubRepoSyncApp {
         self.token_input.read(cx).value().to_string()
     }
 
+    fn effective_path(&self, cx: &App) -> String {
+        if self.base_path.is_empty() {
+            self.path_value(cx)
+        } else {
+            self.base_path.clone()
+        }
+    }
+
     fn show(
         &mut self,
         window: &mut Window,
@@ -158,6 +431,68 @@ impl GithubRepoSyncApp {
         self.status = message.clone();
         cx.notify();
         window.push_notification((kind, message), cx);
+    }
+
+    fn on_progress(
+        &mut self,
+        event: ProgressResponse,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if event.active {
+            if let Some(name) = &event.name {
+                self.status = format!("Baixando {name}…");
+            }
+            self.progress = Some(event);
+        } else {
+            match event.phase.as_deref() {
+                Some("done") => {
+                    if let Some(name) = event.name {
+                        window.push_notification(
+                            (
+                                NotificationType::Success,
+                                format!("Download de {name} concluído."),
+                            ),
+                            cx,
+                        );
+                    }
+                }
+                Some("error") => {
+                    if let Some(name) = event.name {
+                        window.push_notification(
+                            (
+                                NotificationType::Error,
+                                format!("Download de {name} falhou."),
+                            ),
+                            cx,
+                        );
+                    }
+                }
+                _ => {}
+            }
+            self.progress = None;
+        }
+        cx.notify();
+    }
+
+    fn apply_rows(
+        &mut self,
+        rows: Vec<ScannedItem>,
+        checked: HashMap<String, CheckedItem>,
+        cx: &mut Context<Self>,
+    ) {
+        self.rows = rows;
+        self.checked = checked;
+        self.sync_table(cx);
+    }
+
+    fn sync_table(&mut self, cx: &mut Context<Self>) {
+        let visible = visible_rows(&self.rows, &self.checked, self.filter, &self.search);
+        let checked = self.checked.clone();
+        self.table_state.update(cx, |state, cx| {
+            state.delegate_mut().set_data(visible, checked);
+            state.refresh(cx);
+        });
     }
 
     fn run_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -197,22 +532,22 @@ impl GithubRepoSyncApp {
                         this.base_path = scan.path.clone();
                         this.zip_only = scan.zip_only;
                         this.backup = scan.backup;
-                        this.rows = scan.items;
-                        if let Some(check) = check {
-                            this.checked = check
-                                .items
-                                .into_iter()
-                                .map(|item| (item.item.name.clone(), item))
-                                .collect();
-                        } else {
-                            this.checked.clear();
-                        }
-                        this.status =
-                            format!("{} repositório(s) em {}", this.rows.len(), scan.path);
+                        let checked = check
+                            .map(|response| {
+                                response
+                                    .items
+                                    .into_iter()
+                                    .map(|item| (item.item.name.clone(), item))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let count = scan.items.len();
+                        this.apply_rows(scan.items, checked, cx);
+                        this.status = format!("{count} repositório(s) em {}", scan.path);
                         window.push_notification(
                             (
                                 NotificationType::Success,
-                                format!("Scan concluído: {} item(ns).", this.rows.len()),
+                                format!("Scan concluído: {count} item(ns)."),
                             ),
                             cx,
                         );
@@ -232,11 +567,7 @@ impl GithubRepoSyncApp {
     }
 
     fn run_check(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let path = if self.base_path.is_empty() {
-            self.path_value(cx)
-        } else {
-            self.base_path.clone()
-        };
+        let path = self.effective_path(cx);
         if path.trim().is_empty() {
             self.show(
                 window,
@@ -261,11 +592,13 @@ impl GithubRepoSyncApp {
                     Ok(Ok(response)) => {
                         let count = response.items.len();
                         let errors = response.items.iter().filter(|i| i.error.is_some()).count();
-                        this.checked = response
+                        let checked = response
                             .items
                             .into_iter()
                             .map(|item| (item.item.name.clone(), item))
                             .collect();
+                        let rows = this.rows.clone();
+                        this.apply_rows(rows, checked, cx);
                         this.status = format!("Check: {count} repo(s), {errors} erro(s).");
                         window.push_notification(
                             (
@@ -289,11 +622,7 @@ impl GithubRepoSyncApp {
     }
 
     fn run_update(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        let path = if self.base_path.is_empty() {
-            self.path_value(cx)
-        } else {
-            self.base_path.clone()
-        };
+        let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("Atualizando {name}…");
         cx.notify();
@@ -313,16 +642,16 @@ impl GithubRepoSyncApp {
                 match result {
                     Ok(Ok((updated, check))) => {
                         if let Some(check) = check {
-                            this.checked = check
+                            let checked = check
                                 .items
                                 .into_iter()
                                 .map(|item| (item.item.name.clone(), item))
                                 .collect();
+                            let rows = this.rows.clone();
+                            this.apply_rows(rows, checked, cx);
                         }
-                        this.status = format!(
-                            "{name} atualizado para {}.",
-                            &updated.remote_sha[..updated.remote_sha.len().min(7)]
-                        );
+                        let short = short_sha(Some(&updated.remote_sha));
+                        this.status = format!("{name} atualizado para {short}.");
                         window.push_notification(
                             (NotificationType::Success, format!("{name} atualizado.")),
                             cx,
@@ -342,11 +671,7 @@ impl GithubRepoSyncApp {
     }
 
     fn run_rollback(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        let path = if self.base_path.is_empty() {
-            self.path_value(cx)
-        } else {
-            self.base_path.clone()
-        };
+        let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("Revertendo {name}…");
         cx.notify();
@@ -366,7 +691,9 @@ impl GithubRepoSyncApp {
                 match result {
                     Ok(Ok((_rolled, scan))) => {
                         if let Some(scan) = scan {
-                            this.rows = scan.items;
+                            let rows = scan.items;
+                            let checked = this.checked.clone();
+                            this.apply_rows(rows, checked, cx);
                         }
                         this.status = format!("{name} revertido.");
                         window.push_notification(
@@ -390,12 +717,141 @@ impl GithubRepoSyncApp {
         }));
     }
 
-    fn apply_flag(&mut self, cx: &mut Context<Self>, key: &'static str, value: bool) {
+    fn open_map(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.rows.iter().find(|item| item.name == name).cloned() else {
+            return;
+        };
+        self.map_target = Some(name.clone());
+        self.map_suggestions.clear();
+        let url = item.github_url.clone().unwrap_or_default();
+        let branch = if item.branch_explicit {
+            item.branch.clone()
+        } else {
+            String::new()
+        };
+        self.map_url_input.update(cx, |state, cx| {
+            state.set_value(url, window, cx);
+        });
+        self.map_branch_input.update(cx, |state, cx| {
+            state.set_value(branch, window, cx);
+        });
+        self.fetch_suggestions(&name, window, cx);
+        cx.notify();
+    }
+
+    fn fetch_suggestions(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.rows.iter().find(|item| item.name == name).cloned() else {
+            return;
+        };
+        let query = suggestion_query(&item);
+        if query.chars().count() < 2 {
+            self.map_suggestions.clear();
+            return;
+        }
+        self.map_busy = true;
+        cx.notify();
+        let service = self.service.clone();
+        let runtime = self.runtime.clone();
+        self.map_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = runtime
+                .spawn(async move { service.suggest(&query).await })
+                .await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.map_busy = false;
+                if let Ok(Ok(response)) = result {
+                    this.map_suggestions = response.items;
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn save_map(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let url = self.map_url_input.read(cx).value().to_string();
+        if url.trim().is_empty() {
+            self.show(
+                window,
+                cx,
+                NotificationType::Warning,
+                "Informe a URL do GitHub.",
+            );
+            return;
+        }
+        let branch_raw = self.map_branch_input.read(cx).value().to_string();
+        let branch = {
+            let trimmed = branch_raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        };
         let path = if self.base_path.is_empty() {
             self.path_value(cx)
         } else {
             self.base_path.clone()
         };
+        self.busy = true;
+        self.status = format!("Salvando mapeamento de {name}…");
+        cx.notify();
+        let service = self.service.clone();
+        let runtime = self.runtime.clone();
+        let name_async = name.clone();
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = runtime
+                .spawn(async move {
+                    service
+                        .map(&path, &name_async, &url, branch.as_deref())
+                        .await?;
+                    let scan = service.scan(&path).await?;
+                    let check = if !scan.items.is_empty() {
+                        service.check(&path).await.ok()
+                    } else {
+                        None
+                    };
+                    Ok::<_, ghs_domain::DomainError>((scan, check))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok(Ok((scan, check))) => {
+                        let checked = check
+                            .map(|response| {
+                                response
+                                    .items
+                                    .into_iter()
+                                    .map(|item| (item.item.name.clone(), item))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        this.map_target = None;
+                        this.map_suggestions.clear();
+                        this.apply_rows(scan.items, checked, cx);
+                        this.status = format!("Mapeamento de {name} salvo.");
+                        window.push_notification(
+                            (
+                                NotificationType::Success,
+                                format!("{name} mapeado para GitHub."),
+                            ),
+                            cx,
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        this.status = err.to_string();
+                        window.push_notification((NotificationType::Error, err.to_string()), cx);
+                    }
+                    Err(_) => {
+                        this.status = "Tarefa cancelada".to_string();
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn apply_flag(&mut self, cx: &mut Context<Self>, key: &'static str, value: bool) {
+        let path = self.effective_path(cx);
         if path.trim().is_empty() {
             return;
         }
@@ -561,23 +1017,226 @@ impl GithubRepoSyncApp {
             )
     }
 
+    fn render_filter_bar(
+        &self,
+        counts: &ghs_desktop::model::Counts,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let filter_button = |filter: Filter, label: String| {
+            let button = Button::new(format!("filter-{}", filter.label()))
+                .small()
+                .label(label);
+            let button = if self.filter == filter {
+                button.primary()
+            } else {
+                button.ghost()
+            };
+            button.on_click(cx.listener(move |this, _, _, cx| {
+                this.filter = filter;
+                this.sync_table(cx);
+                cx.notify();
+            }))
+        };
+        h_flex()
+            .gap_2()
+            .items_center()
+            .flex_wrap()
+            .child(Input::new(&self.search_input).cleanable(true).w(px(260.)))
+            .child(filter_button(
+                Filter::All,
+                format!("Todos ({})", counts.all),
+            ))
+            .child(filter_button(
+                Filter::Behind,
+                format!("Atualizar ({})", counts.behind),
+            ))
+            .child(filter_button(
+                Filter::Ready,
+                format!("Em dia ({})", counts.ready),
+            ))
+            .child(
+                Tag::danger()
+                    .small()
+                    .child(format!("Revisar: {}", counts.review)),
+            )
+    }
+
+    fn render_map_form(&self, name: &str, cx: &mut Context<Self>) -> impl IntoElement {
+        let name_save = name.to_string();
+        let name_suggest = name.to_string();
+        v_flex()
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(Input::new(&self.map_url_input).cleanable(true).flex_1())
+                    .child(
+                        Input::new(&self.map_branch_input)
+                            .cleanable(true)
+                            .w(px(170.)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .flex_wrap()
+                    .child(
+                        Button::new("map-suggest")
+                            .ghost()
+                            .small()
+                            .label(if self.map_busy {
+                                "Buscando sugestões…"
+                            } else {
+                                "Buscar sugestões"
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.fetch_suggestions(&name_suggest, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("map-save")
+                            .primary()
+                            .small()
+                            .label("Salvar mapeamento")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.save_map(name_save.clone(), window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("map-cancel")
+                            .ghost()
+                            .small()
+                            .label("Cancelar")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.map_target = None;
+                                this.map_suggestions.clear();
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when(!self.map_suggestions.is_empty(), |el| {
+                let mut suggestions = h_flex().gap_2().flex_wrap();
+                for (index, suggestion) in self.map_suggestions.iter().enumerate() {
+                    let label = suggestion
+                        .full_name
+                        .clone()
+                        .or_else(|| suggestion.url.clone())
+                        .unwrap_or_else(|| "?".to_string());
+                    let url = suggestion
+                        .url
+                        .clone()
+                        .unwrap_or_else(|| format!("https://github.com/{label}"));
+                    let detail = suggestion
+                        .description
+                        .clone()
+                        .map(|d| format!(" — {d}"))
+                        .unwrap_or_default();
+                    suggestions = suggestions.child(
+                        Button::new(format!("suggestion-{index}"))
+                            .ghost()
+                            .small()
+                            .label(format!("{label}{detail}"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.map_url_input.update(cx, |state, cx| {
+                                    state.set_value(url.clone(), window, cx);
+                                });
+                                cx.notify();
+                            })),
+                    );
+                }
+                el.child(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            Label::new("Sugestões do GitHub")
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                        .child(suggestions),
+                )
+            })
+    }
+
+    fn render_review_row(
+        &self,
+        item: &ScannedItem,
+        checked: Option<&CheckedItem>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let kind = status_kind(item, checked);
+        let detail = status_detail(item, checked);
+        let name_map = item.name.clone();
+        let is_open = self.map_target.as_deref() == Some(item.name.as_str());
+        v_flex()
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().group_box)
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        v_flex().gap_1().child(Label::new(item.name.clone())).child(
+                            Label::new(detail)
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(match kind {
+                                StatusKind::Error => Tag::danger().small().child(kind.label()),
+                                StatusKind::Unmapped => Tag::warning().small().child(kind.label()),
+                                StatusKind::Behind => Tag::warning().small().child(kind.label()),
+                                StatusKind::Ready => Tag::success().small().child(kind.label()),
+                                StatusKind::Pending => Tag::secondary().small().child(kind.label()),
+                            })
+                            .child(
+                                Button::new(format!("review-map-{}", item.name))
+                                    .primary()
+                                    .small()
+                                    .label(if is_open { "Fechar mapa" } else { "Mapear" })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if this.map_target.as_deref() == Some(name_map.as_str()) {
+                                            this.map_target = None;
+                                            this.map_suggestions.clear();
+                                            cx.notify();
+                                        } else {
+                                            this.open_map(name_map.clone(), window, cx);
+                                        }
+                                    })),
+                            ),
+                    ),
+            )
+            .when(is_open, |el| el.child(self.render_map_form(&item.name, cx)))
+    }
+
     fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let behind_count = self
-            .checked
-            .values()
-            .filter(|item| item.behind == Some(true))
-            .count();
-        let ready_count = self
-            .checked
-            .values()
-            .filter(|item| item.behind == Some(false))
-            .count();
-        let error_count = self
-            .checked
-            .values()
-            .filter(|item| item.error.is_some())
-            .count();
-        let rows = if self.rows.is_empty() {
+        let counts = compute_counts(&self.rows, &self.checked);
+        let review = review_rows(&self.rows, &self.checked);
+        let review_elements: Vec<AnyElement> = review
+            .iter()
+            .map(|item| {
+                self.render_review_row(item, self.checked.get(&item.name), cx)
+                    .into_any_element()
+            })
+            .collect();
+        let filtered_count =
+            visible_rows(&self.rows, &self.checked, self.filter, &self.search).len();
+        let content = if self.rows.is_empty() {
             v_flex()
                 .flex_1()
                 .items_center()
@@ -589,124 +1248,39 @@ impl GithubRepoSyncApp {
                         .text_color(cx.theme().muted_foreground),
                 )
                 .into_any_element()
-        } else {
-            let mut list = v_flex().id("repo-list").gap_1().w_full();
-            for item in &self.rows {
-                let checked = self.checked.get(&item.name);
-                let status = if let Some(checked) = checked {
-                    if let Some(error) = &checked.error {
-                        Tag::danger()
-                            .small()
-                            .child(format!("Erro: {error}"))
-                            .into_any_element()
-                    } else if checked.behind == Some(true) {
-                        Tag::warning().small().child("Atualizar").into_any_element()
-                    } else if checked.behind == Some(false) {
-                        Tag::success().small().child("Em dia").into_any_element()
-                    } else {
-                        Tag::secondary()
-                            .small()
-                            .child("Aguardando")
-                            .into_any_element()
-                    }
-                } else if !item.mapped {
-                    Tag::warning().small().child("Sem dono").into_any_element()
-                } else {
-                    Tag::secondary()
+        } else if filtered_count == 0 {
+            v_flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .child(Label::new("Nenhum repositório corresponde ao filtro.").text_lg())
+                .child(
+                    Button::new("clear-filter")
+                        .ghost()
                         .small()
-                        .child("Não checado")
-                        .into_any_element()
-                };
-                let name = item.name.clone();
-                let name_update = item.name.clone();
-                let name_rollback = item.name.clone();
-                let mut metas: Vec<String> = Vec::new();
-                metas.push(format!("branch {}", item.branch));
-                if let Some(owner) = &item.owner
-                    && let Some(repo) = &item.repo
-                {
-                    metas.push(format!("{owner}/{repo}"));
-                }
-                if let Some(sha) = checked.and_then(|c| c.remote_sha.as_deref()) {
-                    metas.push(format!("remoto {}", &sha[..sha.len().min(7)]));
-                }
-                if let Some(sha) = &item.local_sha {
-                    metas.push(format!("local {}", &sha[..sha.len().min(7)]));
-                }
-                let can_rollback = checked
-                    .map(|c| c.item.can_rollback)
-                    .unwrap_or(item.can_rollback);
-                let row = h_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().group_box)
-                    .child(
-                        v_flex()
-                            .gap_1()
-                            .flex_1()
-                            .child(Label::new(name.clone()))
-                            .child(
-                                Label::new(metas.join(" · "))
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            ),
-                    )
-                    .child(status)
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                Button::new(format!("check-{name}"))
-                                    .ghost()
-                                    .small()
-                                    .label("Checar")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        let _ = &name;
-                                        this.run_check(window, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new(format!("update-{name_update}"))
-                                    .primary()
-                                    .small()
-                                    .label("Atualizar")
-                                    .on_click(cx.listener(move |this, _, _window, cx| {
-                                        this.confirm =
-                                            Some(ConfirmAction::Update(name_update.clone()));
-                                        cx.notify();
-                                    })),
-                            )
-                            .when(can_rollback, |el| {
-                                el.child(
-                                    Button::new(format!("rollback-{name_rollback}"))
-                                        .warning()
-                                        .small()
-                                        .label("Reverter")
-                                        .on_click(cx.listener(move |this, _, _window, cx| {
-                                            this.confirm = Some(ConfirmAction::Rollback(
-                                                name_rollback.clone(),
-                                            ));
-                                            cx.notify();
-                                        })),
-                                )
-                            }),
-                    );
-                list = list.child(row);
-            }
+                        .label("Limpar filtro")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.filter = Filter::All;
+                            this.search.clear();
+                            this.search_input.update(cx, |state, cx| {
+                                state.set_value("", window, cx);
+                            });
+                            this.sync_table(cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        } else {
             div()
-                .id("repo-scroll")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
-                .child(list)
+                .w_full()
+                .child(
+                    DataTable::new(&self.table_state)
+                        .stripe(true)
+                        .accessibility_label("Repositórios"),
+                )
                 .into_any_element()
         };
 
@@ -733,6 +1307,44 @@ impl GithubRepoSyncApp {
                         ),
                     ),
             )
+            .when_some(self.progress.clone(), |el, progress| {
+                let name = progress.name.clone().unwrap_or_default();
+                let percent = progress.percent.unwrap_or(0.0) as f32;
+                let indeterminate = progress.percent.is_none();
+                let detail = match (progress.downloaded, progress.total) {
+                    (downloaded, Some(total)) => format!(
+                        "{} de {}",
+                        format_size(Some(downloaded as f64)),
+                        format_size(Some(total as f64))
+                    ),
+                    (downloaded, None) => format_size(Some(downloaded as f64)),
+                };
+                el.child(
+                    v_flex()
+                        .gap_1()
+                        .p_2()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().primary)
+                        .bg(cx.theme().group_box)
+                        .child(
+                            h_flex()
+                                .justify_between()
+                                .items_center()
+                                .child(Label::new(format!("Baixando {name}…")))
+                                .child(
+                                    Label::new(detail)
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        )
+                        .child(
+                            Progress::new("download-progress")
+                                .value(percent)
+                                .loading(indeterminate),
+                        ),
+                )
+            })
             .when_some(self.confirm.clone(), |el, pending| {
                 let (title, detail) = match &pending {
                     ConfirmAction::Update(name) => (
@@ -798,28 +1410,33 @@ impl GithubRepoSyncApp {
                         ),
                 )
             })
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(Tag::info().child(format!("Todos: {}", self.rows.len())))
-                    .child(Tag::warning().child(format!("Atualizar: {behind_count}")))
-                    .child(Tag::success().child(format!("Em dia: {ready_count}")))
-                    .child(Tag::danger().child(format!("Erros: {error_count}")))
-                    .when(!self.base_path.is_empty(), |el| {
-                        el.child(
-                            Label::new(self.base_path.clone())
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                    }),
-            )
-            .child(rows)
+            .when(!self.base_path.is_empty(), |el| {
+                el.child(
+                    Label::new(self.base_path.clone())
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+            })
+            .child(self.render_filter_bar(&counts, cx))
+            .when(!review.is_empty(), |el| {
+                el.child(
+                    v_flex()
+                        .gap_2()
+                        .p_3()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().group_box)
+                        .child(Label::new(format!("Para revisar ({})", review.len())).text_lg())
+                        .children(review_elements),
+                )
+            })
+            .child(content)
     }
 
     fn render_activity(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let lines = self.service.log_lines().lines;
-        let mut log = v_flex().id("log-scroll").gap_1().w_full();
+        let mut log = v_flex().gap_1().w_full();
         if lines.is_empty() {
             log = log
                 .child(Label::new("Sem atividade ainda.").text_color(cx.theme().muted_foreground));

@@ -32,9 +32,10 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 |---|---|---|
 | Testes de domínio/validação/modelos | Python | 7 ✅ |
 | Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
-| Testes de progresso/aplicação | Python | 1 ✅ |
+| Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
 | Testes de API HTTP/auth/contrato | Python | 6 ✅ |
-| Total | 201 Python + 54 JS | **38 Rust** (em crescimento) |
+| Testes de view-model do desktop (formatação, contagem, filtros, fila) | JS | 4 ✅ |
+| Total | 201 Python + 54 JS | **43 Rust** (em crescimento) |
 
 ## Frontend GPUI Kit 1.1.0
 
@@ -44,8 +45,12 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
 | Shell: topbar, navegação Biblioteca/Atividade/Preferências, tema claro/escuro, status bar | ✅ |
 | Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover, status/cota no boot | ✅ (preferências em arquivo XDG ainda ⬜) |
-| Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, lista de repos, Checar, Atualizar/Reverter com confirmação | ✅ parcial (lista custom; `DataTable` virtual, filtros/busca, fila "Para revisar" e mapeamento/sugestões ainda ⬜) |
-| Progresso/toasts de update em tempo real (ProgressBus na UI) | ⬜ (API/task pronta; UI ainda mostra status) |
+| Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, Checar, Atualizar/Reverter com confirmação | ✅ |
+| Tabela virtualizada | ✅ `DataTable` + `TableState` + `TableDelegate` (colunas, virtual scroll, células custom, ações por linha, labels de acessibilidade) |
+| Filtros + busca | ✅ Todos/Atualizar/Em dia + busca por nome/dono/repo (InputEvent → view-model puro) |
+| Fila "Para revisar" | ✅ itens sem dono/erro acima da coleção |
+| Mapeamento inline + sugestões | ✅ URL/branch, sugestões da Search API clicáveis, salvar com rescan/check |
+| Progresso/toasts em tempo real | ✅ `ProgressBus::subscribe` via bridge Tokio→GPUI; `Progress` determinado/indeterminado + notificação de done/error |
 | Atividade: log do serviço + atualizar | ✅ parcial (sem polling/pausa e sem virtualização ainda) |
 | Atalhos E/C globais, i18n pt-BR, AccessKit/accessibility_id | ⬜ M6 |
 | Bandeja/SNI, instância única, empacotamento | ⬜ M7 |

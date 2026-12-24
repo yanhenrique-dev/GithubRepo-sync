@@ -49,6 +49,20 @@ impl ProgressBus {
         *seq
     }
 
+    fn entry_snapshot(entry: &ProgressEntry, active: bool) -> ProgressResponse {
+        let percent = entry.total.filter(|t| *t > 0).map(|total| {
+            ((entry.downloaded as f64) * 100.0 / (total as f64) * 10.0).round() / 10.0
+        });
+        ProgressResponse {
+            active,
+            name: Some(entry.name.clone()),
+            phase: Some(entry.phase.clone()),
+            downloaded: entry.downloaded,
+            total: entry.total,
+            percent: percent.map(|p| p.min(100.0)),
+        }
+    }
+
     fn snapshot_current(&self) -> ProgressResponse {
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let mut active: Vec<&ProgressEntry> = entries
@@ -63,22 +77,19 @@ impl ProgressBus {
                 ..ProgressResponse::default()
             };
         };
-        let percent = entry.total.filter(|t| *t > 0).map(|total| {
-            ((entry.downloaded as f64) * 100.0 / (total as f64) * 10.0).round() / 10.0
-        });
-        ProgressResponse {
-            active: true,
-            name: Some(entry.name.clone()),
-            phase: Some(entry.phase.clone()),
-            downloaded: entry.downloaded,
-            total: entry.total,
-            percent: percent.map(|p| p.min(100.0)),
-        }
+        Self::entry_snapshot(entry, true)
     }
 
     fn emit(&self) {
         let snapshot = self.snapshot_current();
         let _ = self.tx.send(snapshot);
+    }
+
+    fn emit_entry(&self, name: &str, active: bool) {
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = entries.iter().rev().find(|entry| entry.name == name) {
+            let _ = self.tx.send(Self::entry_snapshot(entry, active));
+        }
     }
 
     pub fn start(&self, name: &str, total: Option<u64>) {
@@ -125,7 +136,7 @@ impl ProgressBus {
             entry.updated_at = Self::now();
         }
         drop(entries);
-        self.emit();
+        self.emit_entry(name, false);
     }
 
     pub fn fail(&self, name: &str) {
@@ -135,7 +146,7 @@ impl ProgressBus {
             entry.updated_at = Self::now();
         }
         drop(entries);
-        self.emit();
+        self.emit_entry(name, false);
     }
 
     pub fn clear(&self, name: &str) {
@@ -180,5 +191,23 @@ mod tests {
         bus.start("n", None);
         bus.update("n", 10, None);
         assert_eq!(bus.current().percent, None);
+    }
+
+    #[test]
+    fn broadcast_inclui_nome_e_fase_no_fim() {
+        let bus = ProgressBus::new();
+        let mut rx = bus.subscribe();
+        bus.start("repo", Some(100));
+        let started = rx.try_recv().expect("evento start");
+        assert!(started.active);
+        assert_eq!(started.name.as_deref(), Some("repo"));
+        bus.update("repo", 50, None);
+        let updated = rx.try_recv().expect("evento update");
+        assert_eq!(updated.percent, Some(50.0));
+        bus.finish("repo");
+        let finished = rx.try_recv().expect("evento finish");
+        assert!(!finished.active);
+        assert_eq!(finished.name.as_deref(), Some("repo"));
+        assert_eq!(finished.phase.as_deref(), Some("done"));
     }
 }
