@@ -1,0 +1,63 @@
+# Matriz de paridade — v1 Python × v2 Rust
+
+Este arquivo é a fonte viva do que já foi migrado para Rust (branch
+`rewrite/rust-gpui`) e do que ainda falta. A referência completa do
+comportamento v1 está em [REWRITE-RUST-GPUI.md](REWRITE-RUST-GPUI.md) e no
+código Python em `master`.
+
+Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ pendente.
+
+## Backend / domínio
+
+| Área | v1 fonte | Rust | Status |
+|---|---|---|---|
+| Validação de URL GitHub, owner/repo, branch, nome local, backups | `core/scanner.py`, `core/github.py`, `core/updater.py` | `ghs-domain::validation` | ✅ |
+| Modelos e JSON do contrato (scan/check/update/rollback/token/etc.) | `core/contract.py` | `ghs-domain::models` | ✅ (snapshots equivalentes; OpenAPI Rust ainda não gerado) |
+| Erros de domínio + status HTTP/Retry-After | `core/application/errors.py` | `ghs-domain::errors` | ✅ |
+| Settings/.env (GHREPOSYNC_* + legado, token atômico, validate) | `core/settings.py` | `ghs-adapters::settings` | ✅ |
+| State store atômico, .bak, quarentena/restauração, migração .alldown | `core/state.py` | `ghs-adapters::state` | ✅ |
+| Metadados dentro de ZIP/pasta (package.json, pyproject, README… ) | `core/zipmeta.py` | `ghs-adapters::zipmeta` | ✅ |
+| Scanner (pastas/zips, owner__repo, mapping, backups ignorados) | `core/scanner.py` | `ghs-adapters::scanner` | ✅ |
+| GitHub client (fetch, cache, branch default, rename, suggest, quota, 401/429) | `core/github.py` | `ghs-adapters::github` | ✅ |
+| Download seguro (https/hosts/IP/DNS/redirect/limites/progresso) | `core/updater.py` | `ghs-adapters::updater` | ✅ |
+| Extração ZIP segura (Zip-Slip/limites/symlinks) | `core/updater.py` | `ghs-adapters::updater` | ✅ |
+| Swap atômico, journal fsync, recuperação, backup/retenção, rollback, modo zip | `core/updater.py` | `ghs-adapters::updater` | ✅ |
+| Progresso/Log bus + casos de uso (scan/check/map/update/rollback/token) | `core/application/*`, `app.py` | `ghs-application` | ✅ (broadcast de progresso ainda sem UI) |
+| API HTTP v1, auth local/remota, cookie/headers legados, CSP/headers | `app.py` | `ghs-server` | ✅ |
+| Binário `githubreposync-server` (CLI/env/`.env`) | `app.py` + uvicorn | `ghs-server/src/main.rs` | ✅ |
+
+## Testes
+
+| Suíte | v1 | Rust atual |
+|---|---|---|
+| Testes de domínio/validação/modelos | Python | 7 ✅ |
+| Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
+| Testes de progresso/aplicação | Python | 1 ✅ |
+| Testes de API HTTP/auth/contrato | Python | 6 ✅ |
+| Total | 201 Python + 54 JS | **38 Rust** (em crescimento) |
+
+## Frontend GPUI Kit 1.1.0
+
+| Área | Status |
+|---|---|
+| Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
+| Spike de janela/tema/componentes (`Label`, `Button`, `Entity`) | ✅ (`crates/ghs-desktop/src/main.rs`) |
+| Shell (topbar, tema, i18n pt-BR, Backend trait local/remoto) | ⬜ M5 |
+| Preferências + token mascarado | ⬜ M5 |
+| Biblioteca (DataTable, filtros, fila, mapa, update/rollback, progresso) | ⬜ M6 |
+| Atividade/log + atalhos + acessibilidade AccessKit | ⬜ M6/M7 |
+| Bandeja/SNI, instância única, empacotamento | ⬜ M7 |
+| Dual-run Python × Rust, paridade 100%, cutover v2.0.0 | ⬜ M8 |
+
+## Comandos de verificação atuais
+
+```bash
+source "$HOME/.cargo/env"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo check -p ghs-desktop
+# v1 continua intacta:
+.venv/bin/python -m pytest tests/ -q
+node --test tests/js/*.test.mjs
+```
