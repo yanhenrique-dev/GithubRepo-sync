@@ -98,21 +98,41 @@ def _quarantine_file(fp: Path) -> Path | None:
     return None
 
 
-def _read_backup_json(fp: Path, default):
+def _read_backup_text(fp: Path) -> str | None:
     bak = fp.with_name(fp.name + ".bak")
     if bak.parent.is_symlink() or bak.is_symlink() or not bak.exists():
-        return default
+        return None
     try:
         if bak.stat().st_size > MAX_JSON_BYTES:
-            return default
-        return json.loads(bak.read_text(encoding="utf-8"))
+            return None
+        text = bak.read_text(encoding="utf-8")
+        json.loads(text)
+        return text
     except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+
+
+def _restore_backup(fp: Path, default):
+    """Restaura o .bak válido no caminho principal (para a leitura não sumir
+    no próximo load depois da quarentena)."""
+    text = _read_backup_text(fp)
+    if text is None:
+        return default
+    try:
+        _atomic_write_text(fp, text, _backup=False)
+    except (OSError, ValueError):
+        pass  # ainda devolve o conteúdo válido do .bak para a leitura atual
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
         return default
 
 
 def _read_json(fp: Path, default):
-    if fp.parent.is_symlink() or fp.is_symlink() or not fp.exists():
+    if fp.parent.is_symlink() or fp.is_symlink():
         return default
+    if not fp.exists():
+        return _restore_backup(fp, default)
     try:
         if fp.stat().st_size > MAX_JSON_BYTES:
             raise ValueError("arquivo de estado excede o tamanho máximo")
@@ -121,7 +141,7 @@ def _read_json(fp: Path, default):
         # Corrompido: quarentena (nunca devolver {} e deixar o próximo save
         # apagar o arquivo por baixo) e restaura o último .bak válido.
         _quarantine_file(fp)
-        return _read_backup_json(fp, default)
+        return _restore_backup(fp, default)
 
 
 def _json_text(value) -> str:
@@ -149,7 +169,9 @@ def state_dir(base: Path) -> Path:
         try:
             os.replace(legacy, current)
         except OSError:
-            pass
+            # Base somente-leitura/sem permissão de rename: continua lendo o
+            # estado legado em vez de fingir que a pasta está vazia.
+            return legacy
     return current
 
 

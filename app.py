@@ -167,6 +167,7 @@ def _same_origin(request: Request) -> bool:
 
 
 _REMOTE_COOKIE = "ghreposync_remote"
+_LEGACY_REMOTE_COOKIE = "alldown_remote"
 
 
 def _remote_authorized(request: Request) -> bool:
@@ -185,6 +186,9 @@ def _remote_authorized(request: Request) -> bool:
         provided = request.headers.get("x-alldown-token", "").strip()
     if not provided:
         provided = request.cookies.get(_REMOTE_COOKIE, "")
+    if not provided:
+        # Sessões emitidas antes da renomeação continuam válidas até expirar.
+        provided = request.cookies.get(_LEGACY_REMOTE_COOKIE, "")
     if not provided:
         return False
     return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))

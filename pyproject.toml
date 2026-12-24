@@ -1,6 +1,6 @@
 [project]
 name = "githubreposync"
-version = "1.0.0"
+version = "1.0.1"
 description = "Atualizador local de repositórios do GitHub baixados em ZIP, com backup, rollback e interface web sem build."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -121,7 +121,17 @@ def port_open() -> bool:
         except OSError:
             return False
     try:
-        with urllib.request.urlopen(f"http://{_url_host(CONNECT_HOST)}:{PORT}/api/health", timeout=0.5) as response:
+        from core import settings
+
+        headers: dict[str, str] = {}
+        if settings.allow_remote():
+            token = settings.remote_token()
+            if token:
+                headers["X-Ghreposync-Token"] = token
+        request = urllib.request.Request(
+            f"http://{_url_host(CONNECT_HOST)}:{PORT}/api/health", headers=headers
+        )
+        with urllib.request.urlopen(request, timeout=0.5) as response:
             body = response.read(4096)
             return response.status == 200 and b'"ok":true' in body.replace(b" ", b"")
     except (OSError, ValueError):

@@ -3,6 +3,24 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.0.1] — 2026-12-24
+
+### Corrigido
+- **Estado corrompido:** após a quarentena, o `.bak` válido é restaurado no arquivo
+  principal (inclusive em leituras seguintes), evitando que um segundo load devolva
+  vazio e o próximo save apague o histórico.
+- **Migração em base somente-leitura:** se o rename `.alldown` → `.ghreposync` falhar,
+  a leitura continua usando o estado legado em vez de devolver vazio.
+- **Modo remoto na bandeja:** a checagem de saúde do tray envia o token remoto quando
+  `GHREPOSYNC_ALLOW_REMOTE=1`, evitando timeout falso na inicialização e na segunda instância.
+- **Sessão remota legada:** cookie `alldown_remote` continua aceito, além dos headers legados.
+- **401 local × login remoto:** o frontend só abre o prompt de token remoto quando o
+  servidor informa modo remoto autenticável; 401 de token inválido do GitHub em modo local
+  apenas mostra o erro real.
+- **Cache de assets:** `?v=17` nos CSS/JS/fontes para não servir JS antigo como imutável.
+- **localStorage:** `storeGet` devolve preferência legada mesmo quando a gravação da chave
+  nova falha (armazenamento somente-leitura/cota cheia).
+
 ## [1.0.0] — 2026-12-23
 
 ### Mudado

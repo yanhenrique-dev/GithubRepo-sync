@@ -15,8 +15,10 @@ function storeGet(key) {
     if (!legacy) return null;
     const old = localStorage.getItem(legacy);
     if (old !== null) {
-      localStorage.setItem(key, old);
-      localStorage.removeItem(legacy);
+      try {
+        localStorage.setItem(key, old);
+        localStorage.removeItem(legacy);
+      } catch { /* armazenamento somente leitura: usa o valor legado nesta sessão */ }
     }
     return old;
   } catch { return null; }

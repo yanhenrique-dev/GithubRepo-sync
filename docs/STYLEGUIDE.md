@@ -19,7 +19,7 @@ estão registrados abaixo. Se um valor não está neste guia, não está na inte
 | `docs/STYLEGUIDE.md` | Este documento |
 
 Ordem de carga no HTML: `theme.js` → `tokens.css` → `components.css` → `shell.css`.
-Versão única `?v=16` nos assets de CSS/JS, `theme.js` e fontes. `Cache-Control: immutable`
+Versão única `?v=17` nos assets de CSS/JS, `theme.js` e fontes. `Cache-Control: immutable`
 no servidor para `?v=`.
 
 ## Convenção de atributos

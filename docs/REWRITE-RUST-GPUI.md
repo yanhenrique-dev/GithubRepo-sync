@@ -300,10 +300,10 @@ gzip e `Cache-Control` para `/static`.
 
 ### 2.7 Baseline de testes atual a preservar
 
-- **194 testes Python** (backend, contrato, segurança, concorrência,
-  recuperação, regressões, estado, settings, token, updater store).
-- **51 testes JS** (render/formatação/erros/contadores/fila/stat-cards/
-  migração localStorage).
+- **201 testes Python** (backend, contrato, segurança, concorrência,
+  recuperação, regressões, estado, settings, token, updater store, auth remota).
+- **54 testes JS** (render/formatação/erros/contadores/fila/stat-cards/
+  migração localStorage, detecção de 401 local x remoto).
 - **Meta de paridade:** todo comportamento coberto por teste v1 vira teste
   Rust equivalente (unitário, integração, UI ou fixture); nenhum caso pode
   ser apenas "testado manualmente".
@@ -543,7 +543,7 @@ pub trait Backend: Send + Sync + 'static {
 
 ### 4.5 Testes de UI
 
-1. **View-model puro** (`#[test]`): todos os 51 casos JS portados (formatação,
+1. **View-model puro** (`#[test]`): todos os 54 casos JS portados (formatação,
    contadores, classificação, fila, render model, erros, storage/migração).
 2. **`#[gpui_kit::test]` + `TestAppContext`:** entidades, ações, foco,
    subscriptions, tasks canceladas, `InputState`, `AlertDialog`,

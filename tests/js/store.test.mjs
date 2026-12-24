@@ -12,6 +12,13 @@ test("storeGet migra chave legada alldown.* para ghreposync.*", () => {
   assert.equal(sandbox.localStorage.getItem("alldown.path"), null);
 });
 
+test("storeGet devolve valor legado mesmo se a migração não puder ser gravada", () => {
+  const { sandbox } = loadApp({});
+  sandbox.localStorage.setItem("alldown.path", "/repos");
+  sandbox.localStorage.setItem = () => { throw new Error("quota"); };
+  assert.equal(sandbox.storeGet("ghreposync.path"), "/repos");
+});
+
 test("storeSet grava a chave nova e remove a legada", () => {
   const { sandbox } = loadApp({});
   sandbox.localStorage.setItem("alldown.theme", "light");

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versão-1.0.0-4ade80?style=flat-square" alt="versão 1.0.0">
+  <img src="https://img.shields.io/badge/versão-1.0.1-4ade80?style=flat-square" alt="versão 1.0.0">
   <img src="https://img.shields.io/badge/python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="python">
   <img src="https://img.shields.io/badge/fastapi-0.141+-009688?style=flat-square&logo=fastapi&logoColor=white" alt="fastapi">
   <img src="https://img.shields.io/badge/frontend-vanilla_js-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="vanilla js">
@@ -167,8 +167,8 @@ A renomeação para **GithubRepo-sync** preserva quem já usava o app:
 Execute estes comandos antes de abrir pull request:
 
 ```bash
-.venv/bin/python -m pytest tests/ -q          # 194 testes (backend + contrato)
-node --test tests/js/*.test.mjs               # 51 testes do frontend
+.venv/bin/python -m pytest tests/ -q          # 201 testes (backend + contrato)
+node --test tests/js/*.test.mjs               # 54 testes do frontend
 for f in static/core.js static/api.js static/app.js static/theme.js; do node --check "$f"; done
 .venv/bin/ruff check app.py core tray.py tests/
 .venv/bin/pyright --pythonpath .venv/bin/python app.py core tray.py

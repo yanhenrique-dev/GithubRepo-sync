@@ -135,6 +135,58 @@ test("J5: corpo sem detail cai no HTTP <status>", async () => {
   );
 });
 
+test("401 do GitHub em modo local NÃO abre prompt de token remoto", async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    const route = String(url).split("?")[0];
+    calls.push(route);
+    if (route === "/api/token" || route === "/api/log") return json(route === "/api/token" ? { configured: false } : { lines: [] });
+    if (route === "/api/auth") return json({ remote: false, authenticated: true });
+    return json({ detail: "Token do GitHub inválido. Verifique em Preferências." }, 401);
+  };
+  const { sandbox: s } = loadApp({ fetchImpl });
+  calls.length = 0;
+  let prompted = false;
+  s.window.prompt = () => { prompted = true; return "x"; };
+  await assert.rejects(
+    () => s.api("/api/update", { method: "POST" }, 1000),
+    (error) => {
+      assert.equal(error.status, 401);
+      assert.match(error.message, /Token do GitHub inválido/);
+      return true;
+    }
+  );
+  assert.equal(prompted, false);
+  assert.deepEqual(calls, ["/api/update", "/api/auth"]);
+});
+
+test("401 remoto pede token, faz login e repete o pedido uma vez", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    const route = String(url).split("?")[0];
+    if (route === "/api/token") return json({ configured: false });
+    if (route === "/api/log") return json({ lines: [] });
+    calls.push(`${options.method || "GET"} ${route}`);
+    if (route === "/api/auth" && !options.method) return json({ remote: true, authenticated: false });
+    if (route === "/api/auth" && options.method === "POST") {
+      assert.equal(JSON.parse(options.body).token, "segredo");
+      return json({ ok: true });
+    }
+    if (calls.filter((c) => c.endsWith("/api/update")).length === 1) {
+      return json({ detail: "Autenticacao remota necessaria." }, 401);
+    }
+    return json({ ok: true, name: "x" });
+  };
+  const { sandbox: s } = loadApp({ fetchImpl });
+  calls.length = 0;
+  let prompts = 0;
+  s.window.prompt = () => { prompts += 1; return "segredo"; };
+  const result = await s.api("/api/update", { method: "POST" }, 1000);
+  assert.equal(result.ok, true);
+  assert.equal(prompts, 1);
+  assert.deepEqual(calls, ["POST /api/update", "GET /api/auth", "POST /api/auth", "POST /api/update"]);
+});
+
 test("resposta bem-sucedida não vira erro", async () => {
   const { sandbox: s } = loadApp({ fetchImpl: () => json({ ok: true, configured: false }) });
   const payload = await s.api("/api/token", {}, 1000);

@@ -49,12 +49,16 @@ async function api(path, options = {}, timeoutMs = 90000) {
   try {
     return await attempt();
   } catch (error) {
-    // Modo remoto: 401 = pede o segredo uma vez, faz login (cookie HttpOnly)
-    // e repete o pedido original uma única vez.
+    // Só é login remoto quando o servidor está em modo remoto e ainda não
+    // autenticou. Um 401 do GitHub (token inválido) em modo local não pode
+    // abrir o prompt de token remoto.
     const canPrompt =
       error instanceof ApiError && error.status === 401 &&
       typeof window !== "undefined" && typeof window.prompt === "function";
     if (!canPrompt) throw error;
+    const auth = await fetch("/api/auth").catch(() => null);
+    const authInfo = auth && auth.ok ? await auth.json().catch(() => ({})) : {};
+    if (!authInfo || authInfo.remote !== true || authInfo.authenticated === true) throw error;
     const token = window.prompt("Servidor em modo remoto: informe o token de acesso.");
     if (!token) throw error;
     const login = await fetch("/api/auth", {

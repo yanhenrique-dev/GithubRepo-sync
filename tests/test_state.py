@@ -48,6 +48,39 @@ def test_config_roundtrip_and_default(tmp_path):
     assert load_config(tmp_path) == {"zip_only": False, "backup": False}
 
 
+def test_corrupt_state_quarantine_restores_bak(tmp_path):
+    save_state(tmp_path, {"proj": {"dir_sha": "abc"}})
+    fp = tmp_path / ".ghreposync" / "state.json"
+    fp.write_text("{{{", encoding="utf-8")
+    assert load_state(tmp_path) == {"proj": {"dir_sha": "abc"}}
+    assert load_state(tmp_path) == {"proj": {"dir_sha": "abc"}}
+    assert fp.exists()
+    assert list(fp.parent.glob("state.json.corrupt-*"))
+
+
+def test_corrupt_mapping_restores_bak(tmp_path):
+    save_mapping(tmp_path, {"a": {"url": "https://github.com/o/r"}})
+    fp = tmp_path / "repos.json"
+    fp.write_text("not-json{{", encoding="utf-8")
+    assert load_mapping(tmp_path) == {"a": {"url": "https://github.com/o/r"}}
+    assert load_mapping(tmp_path) == {"a": {"url": "https://github.com/o/r"}}
+    assert fp.exists()
+
+
+def test_legacy_state_dir_read_only_base_fallback(tmp_path, monkeypatch):
+    legacy = tmp_path / ".alldown"
+    legacy.mkdir()
+    (legacy / "state.json").write_text(json.dumps({"proj": {"dir_sha": "abc"}}), encoding="utf-8")
+    (legacy / "config.json").write_text(json.dumps({"zip_only": True}), encoding="utf-8")
+
+    def fail_replace(src, dst):
+        raise OSError("rename não permitido")
+
+    monkeypatch.setattr("core.state.os.replace", fail_replace)
+    assert load_state(tmp_path) == {"proj": {"dir_sha": "abc"}}
+    assert load_config(tmp_path) == {"zip_only": True, "backup": True}
+
+
 def test_legacy_state_dir_is_migrated(tmp_path):
     legacy = tmp_path / ".alldown"
     legacy.mkdir()
