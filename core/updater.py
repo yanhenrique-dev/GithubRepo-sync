@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -75,6 +76,7 @@ _MAX_BYTES = 500 * 1024 * 1024  # 500 MB: sem teto, zip gigante esgota disco
 _DOWNLOAD_TIMEOUT = 300.0  # 5 min totais: servidor lento não prende para sempre
 _MAX_ENTRIES = 50000  # zip-bomb: entradas demais nem começam
 _MAX_TOTAL_UNCOMPRESSED = 2 * 1024 * 1024 * 1024  # 2 GB somados
+_JOURNAL_GLOB = ".alldown-journal-*.json"  # journal pré-troca (recuperação pós-kill)
 
 _FORBIDDEN_BASES = frozenset({
     "/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64",
@@ -181,6 +183,19 @@ def _remove_path(p: Path) -> None:
         shutil.rmtree(p)
 
 
+def _fsync_dir(parent: Path) -> None:
+    try:
+        dir_fd = os.open(str(parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    except OSError:
+        pass
+    finally:
+        os.close(dir_fd)
+
+
 def _move_atomic(src: Path | str, dst: Path | str) -> None:
     """Move no mesmo filesystem; nunca copia parcialmente entre discos."""
     try:
@@ -189,6 +204,115 @@ def _move_atomic(src: Path | str, dst: Path | str) -> None:
         if exc.errno == errno.EXDEV:
             raise OSError("troca cross-filesystem não é atômica") from exc
         raise
+    _fsync_dir(Path(dst).parent)
+
+
+def _journal_path(base: Path, name: str) -> Path:
+    return base / f".alldown-journal-{name}.json"
+
+
+def _write_journal(base: Path, name: str, payload: dict) -> None:
+    """Journal da troca com fsync (arquivo+dir): sobrevive a kill/power-loss."""
+    fp = _journal_path(base, name)
+    fd, tmp = tempfile.mkstemp(dir=str(base), prefix=fp.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, fp)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    _fsync_dir(base)
+
+
+def _clear_journal(base: Path, name: str) -> None:
+    try:
+        _journal_path(base, name).unlink()
+    except OSError:
+        pass
+    _fsync_dir(base)
+
+
+def _cleanup_old_swaps(base: Path, name: str) -> None:
+    prefixes = (f".{name}.alldown-old-", f".{name}.zip.alldown-old-")
+    try:
+        entries = list(base.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.is_symlink() or not entry.name.startswith(prefixes):
+            continue
+        if _is_within(base, entry):
+            try:
+                _remove_path(entry)
+            except OSError:
+                pass
+
+
+def _prune_backups(base: Path, name: str, zip_only: bool) -> None:
+    """Retenção: mantém o backup mais novo (ponteiro do estado) e o mais
+    antigo (rollback_one volta ao original); apaga só os intermediários."""
+    backups = _list_backups(base, name, zip_only=zip_only)
+    if len(backups) <= 2:
+        return
+    for stale in backups[1:-1]:
+        try:
+            _remove_path(stale)
+        except OSError:
+            pass
+
+
+def recover_pending(base: Path, name: str | None = None, *, min_age_seconds: float = 0.0) -> list[str]:
+    """Reconcilia journals de trocas interrompidas (kill/falta de energia).
+
+    Chamar sob o lock do repo (update/rollback) ou, no scan, só para
+    journals antigos (>30s) para não brigar com uma troca em andamento.
+    """
+    if base.is_symlink() or not base.is_dir():
+        return []
+    journals = [_journal_path(base, name)] if name else sorted(base.glob(_JOURNAL_GLOB))
+    recovered: list[str] = []
+    for jp in journals:
+        if jp.is_symlink() or not jp.is_file():
+            continue
+        if min_age_seconds:
+            try:
+                fresh = time.time() - jp.stat().st_mtime < min_age_seconds
+            except OSError:
+                continue
+            if fresh:
+                continue
+        try:
+            data = json.loads(jp.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue  # journal ilegível: não adivinha, deixa para inspeção manual
+        if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+            continue
+        jname = data["name"]
+        try:
+            validate_name(jname)
+            target = _confine(base, f"{jname}.zip" if data.get("zip_only") else jname)
+        except ValueError:
+            continue
+        raw_backup = data.get("backup")
+        backup = None
+        if isinstance(raw_backup, str) and raw_backup:
+            cand = Path(raw_backup)
+            if not cand.is_absolute():
+                cand = base / cand
+            if _is_within(base, cand):
+                backup = cand
+        if not target.exists() and backup is not None and backup.exists() and not backup.is_symlink():
+            _move_atomic(backup, target)
+            recovered.append(jname)
+        _clear_journal(base, jname)
+        _cleanup_old_swaps(base, jname)
+    return recovered
 
 
 def _headers_for(host: str, token: str) -> dict[str, str]:
@@ -402,6 +526,7 @@ def update_one(
     st = store if store is not None else _DEFAULT_STORE
     target = _target_in_base(base, name)
     with _lock_for(name):
+        recover_pending(base, name)
         if target.is_symlink():
             raise ValueError(f"{name} é symlink")
         if target.exists() and not target.is_dir():
@@ -422,10 +547,12 @@ def update_one(
             if target.exists():
                 if make_backup:
                     bkp = _unique_backup(base, name)
+                    _write_journal(base, name, {"name": name, "zip_only": False, "backup": str(bkp), "phase": "prepared"})
                     _move_atomic(target, bkp)
                     backup = str(bkp)
                 else:
                     old_swap = _unique_swap_path(base, name)
+                    _write_journal(base, name, {"name": name, "zip_only": False, "backup": str(old_swap), "phase": "prepared"})
                     _move_atomic(target, old_swap)
 
             try:
@@ -440,6 +567,11 @@ def update_one(
                 except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                     pass
                 raise
+            if backup or old_swap is not None:
+                try:
+                    _write_journal(base, name, {"name": name, "zip_only": False, "backup": backup or str(old_swap), "phase": "swapped"})
+                except OSError:
+                    pass
             try:
                 with st.locked(base):
                     state = st.load(base)
@@ -464,6 +596,9 @@ def update_one(
                 except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                     pass
                 raise
+            _clear_journal(base, name)
+            if backup:
+                _prune_backups(base, name, zip_only=False)
             if old_swap is not None:
                 _remove_path(old_swap)
             return {"name": name, "backup": backup, "path": str(target),
@@ -492,6 +627,7 @@ def replace_zip_file(
     st = store if store is not None else _DEFAULT_STORE
     validate_name(name)
     with _lock_for(name):
+        recover_pending(base, name)
         if not zipfile.is_zipfile(src_zip):
             raise ValueError("Arquivo baixado não é um .zip válido")
         target = _confine(base, f"{name}.zip")
@@ -504,10 +640,12 @@ def replace_zip_file(
         if target.exists():
             if make_backup:
                 bkp = _unique_backup(base, name, suffix=".zip")
+                _write_journal(base, name, {"name": name, "zip_only": True, "backup": str(bkp), "phase": "prepared"})
                 _move_atomic(target, bkp)
                 backup = str(bkp)
             else:
                 old_swap = _unique_swap_path(base, name, suffix=".zip")
+                _write_journal(base, name, {"name": name, "zip_only": True, "backup": str(old_swap), "phase": "prepared"})
                 _move_atomic(target, old_swap)
         try:
             _move_atomic(src_zip, target)
@@ -521,6 +659,11 @@ def replace_zip_file(
             except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 pass
             raise
+        if backup or old_swap is not None:
+            try:
+                _write_journal(base, name, {"name": name, "zip_only": True, "backup": backup or str(old_swap), "phase": "swapped"})
+            except OSError:
+                pass
         try:
             with st.locked(base):
                 state = st.load(base)
@@ -545,6 +688,9 @@ def replace_zip_file(
             except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 pass
             raise
+        _clear_journal(base, name)
+        if backup:
+            _prune_backups(base, name, zip_only=True)
         if old_swap is not None:
             _remove_path(old_swap)
         return {"name": name, "backup": backup, "path": str(target)}
@@ -643,6 +789,7 @@ def rollback_one(
     """
     validate_name(name)
     with _lock_for(name):
+        recover_pending(base, name)
         modes = [bool(zip_only), not bool(zip_only)] if zip_only is not None else [False, True]
         candidates: list[Path] = []
         selected_mode = False

@@ -6,6 +6,7 @@ import os
 import tempfile
 import threading
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .locks import prune_registry
@@ -47,7 +48,7 @@ def _safe_parent(fp: Path, create: bool = False) -> Path:
     return parent
 
 
-def _atomic_write_text(fp: Path, text: str) -> None:
+def _atomic_write_text(fp: Path, text: str, *, _backup: bool = True) -> None:
     """Escrita atômica: tmp no mesmo dir + os.replace (nunca meio-arquivo)."""
     if fp.is_symlink():
         raise ValueError(f"arquivo não pode ser symlink: {fp}")
@@ -68,6 +69,11 @@ def _atomic_write_text(fp: Path, text: str) -> None:
                 os.close(dir_fd)
         except OSError:
             pass
+        if _backup:
+            try:
+                _atomic_write_text(fp.with_name(fp.name + ".bak"), text, _backup=False)
+            except (OSError, ValueError):
+                pass  # .bak é rede de segurança: nunca derruba o save principal
     except Exception:
         try:
             os.unlink(tmps)
@@ -76,15 +82,44 @@ def _atomic_write_text(fp: Path, text: str) -> None:
         raise
 
 
+def _quarantine_file(fp: Path) -> Path | None:
+    """Move o arquivo corrompido para <nome>.corrupt-<stamp> (preserva, não apaga)."""
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
+    for attempt in range(100):
+        dest = fp.with_name(f"{fp.name}.corrupt-{stamp}" + (f"-{attempt}" if attempt else ""))
+        if not dest.exists() and not dest.is_symlink():
+            try:
+                os.replace(fp, dest)
+            except OSError:
+                return None
+            return dest
+    return None
+
+
+def _read_backup_json(fp: Path, default):
+    bak = fp.with_name(fp.name + ".bak")
+    if bak.parent.is_symlink() or bak.is_symlink() or not bak.exists():
+        return default
+    try:
+        if bak.stat().st_size > MAX_JSON_BYTES:
+            return default
+        return json.loads(bak.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return default
+
+
 def _read_json(fp: Path, default):
     if fp.parent.is_symlink() or fp.is_symlink() or not fp.exists():
         return default
     try:
         if fp.stat().st_size > MAX_JSON_BYTES:
-            return default
+            raise ValueError("arquivo de estado excede o tamanho máximo")
         return json.loads(fp.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return default
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+        # Corrompido: quarentena (nunca devolver {} e deixar o próximo save
+        # apagar o arquivo por baixo) e restaura o último .bak válido.
+        _quarantine_file(fp)
+        return _read_backup_json(fp, default)
 
 
 def _json_text(value) -> str:

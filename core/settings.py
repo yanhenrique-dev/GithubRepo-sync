@@ -86,6 +86,11 @@ def allow_remote() -> bool:
     return raw == "1"
 
 
+def remote_token() -> str:
+    """Segredo compartilhado exigido nas chamadas /api/* quando remoto."""
+    return os.getenv("ALLDOWN_REMOTE_TOKEN", "").strip()
+
+
 def reporefresh_port() -> int:
     raw = os.getenv("REPOREFRESH_PORT", os.getenv("ALLDOWN_PORT"))
     if raw is None or not str(raw).strip():
@@ -107,6 +112,11 @@ def log_file() -> Path | None:
 def validate() -> None:
     """Chamado cedo no boot: falha com SystemExit se algo estiver malformado."""
     allow_remote()
+    if allow_remote() and not re.fullmatch(r"[A-Za-z0-9_-]{16,255}", remote_token()):
+        raise SystemExit(
+            "ALLDOWN_ALLOW_REMOTE=1 exige ALLDOWN_REMOTE_TOKEN de 16+ caracteres "
+            "(letras, números, _ ou -): segredo compartilhado das chamadas /api/*."
+        )
     reporefresh_port()
     token = github_token()
     if token and any(c.isspace() for c in token):

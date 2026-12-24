@@ -112,7 +112,7 @@ def test_fetch_remote_401_invalid_token(monkeypatch):
         return _resp(401, text="Bad credentials")
 
     _install_fake(monkeypatch, handler)
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(gh.InvalidTokenError, match="inválido"):
         _run(gh.fetch_remote("o", "r", "main"))
 
 

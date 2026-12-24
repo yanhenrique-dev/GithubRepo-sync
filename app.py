@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import ipaddress
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import NoReturn
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
@@ -19,7 +21,7 @@ from pydantic import BaseModel, Field
 from core import progress, settings
 from core.application.check import check_all
 from core.application.deps import AppDeps
-from core.application.errors import DomainError
+from core.application.errors import DomainError, RateLimitedError
 from core.application.update import update_artifact
 from core.contract import (
     CheckResponse,
@@ -59,6 +61,7 @@ from core.state import (
 from core.updater import (
     _speed_of,
     is_forbidden_base,
+    recover_pending,
     rollback_one,
     update_one,
     update_zip_only,
@@ -163,6 +166,27 @@ def _same_origin(request: Request) -> bool:
     return parsed.scheme in {"http", "https"} and parsed.netloc == request.headers.get("host")
 
 
+_REMOTE_COOKIE = "alldown_remote"
+
+
+def _remote_authorized(request: Request) -> bool:
+    """Segredo compartilhado do modo remoto: header Bearer/X-Alldown-Token
+    ou cookie HttpOnly emitido por POST /api/auth. Comparação em tempo
+    constante; sem token configurado, nada é autorizado."""
+    expected = settings.remote_token()
+    if not expected:
+        return False
+    auth = request.headers.get("authorization", "")
+    provided = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    if not provided:
+        provided = request.headers.get("x-alldown-token", "").strip()
+    if not provided:
+        provided = request.cookies.get(_REMOTE_COOKIE, "")
+    if not provided:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
 @app.middleware("http")
 async def local_only(request: Request, call_next):
     if not _host_allowed(request):
@@ -173,7 +197,18 @@ async def local_only(request: Request, call_next):
     cross_site = request.headers.get("sec-fetch-site", "").lower() == "cross-site"
     if request.method not in {"GET", "HEAD", "OPTIONS"} and (cross_site or not _same_origin(request)):
         return JSONResponse({"detail": "Origem não permitida."}, status_code=403)
-    if not settings.allow_remote():
+    if settings.allow_remote():
+        if (
+            request.url.path.startswith("/api/")
+            and request.url.path != "/api/auth"
+            and not _remote_authorized(request)
+        ):
+            denied = JSONResponse({"detail": "Autenticacao remota necessaria."}, status_code=401)
+            denied.headers["WWW-Authenticate"] = "Bearer"
+            denied.headers["X-Content-Type-Options"] = "nosniff"
+            denied.headers["X-Frame-Options"] = "DENY"
+            return denied
+    else:
         client_host = request.client.host if request.client else None
         if not _is_local_client(client_host):
             response = JSONResponse({"detail": "API disponível apenas localmente."}, status_code=403)
@@ -267,13 +302,33 @@ def _deps() -> AppDeps:
     )
 
 
-def _raise_http(exc: Exception) -> None:
+def _raise_http(exc: Exception) -> NoReturn:
     """Único lugar que traduz erro de domínio para HTTP (a fronteira)."""
+    if isinstance(exc, RateLimitedError):
+        raise HTTPException(
+            429, str(exc), headers={"Retry-After": str(exc.retry_after)}
+        ) from exc
     if isinstance(exc, DomainError):
         raise HTTPException(exc.status, str(exc)) from exc
     if isinstance(exc, ValueError):
         raise HTTPException(400, str(exc)) from exc
     raise HTTPException(502, str(exc)) from exc
+
+
+@app.exception_handler(OSError)
+async def _os_error_handler(request: Request, exc: OSError):
+    """Disco/permissão: JSON sanitizado, nunca o 500 em texto puro do Starlette."""
+    log(f"ERRO de IO: {type(exc).__name__}: {exc}")
+    return JSONResponse(
+        {"detail": "Erro interno de disco/permissao. Veja o log do servidor."}, status_code=500
+    )
+
+
+@app.exception_handler(Exception)
+async def _unhandled_error_handler(request: Request, exc: Exception):
+    """Última rede: qualquer erro inesperado vira o mesmo JSON {"detail": ...}."""
+    log(f"ERRO interno: {type(exc).__name__}: {exc}")
+    return JSONResponse({"detail": "Erro interno do servidor."}, status_code=500)
 
 
 def resolve_base(path: str) -> Path:
@@ -323,6 +378,31 @@ def _can_rollback(base: Path, state: dict[str, dict], name: str, zip_only: bool)
     return False
 
 
+class RemoteAuthBody(BaseModel):
+    token: str = Field(min_length=1, max_length=255)
+
+
+@app.get("/api/auth")
+def api_auth_status(request: Request):
+    remote = settings.allow_remote()
+    return {"remote": remote, "authenticated": _remote_authorized(request) if remote else True}
+
+
+@app.post("/api/auth")
+def api_remote_login(body: RemoteAuthBody, request: Request):
+    if not settings.allow_remote():
+        raise HTTPException(400, "Modo remoto desligado: login não é necessário.")
+    expected = settings.remote_token()
+    if not expected or not hmac.compare_digest(body.token.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(401, "Token remoto inválido.")
+    response = JSONResponse({"ok": True})
+    secure = "; Secure" if request.url.scheme == "https" else ""
+    response.headers["Set-Cookie"] = (
+        f"{_REMOTE_COOKIE}={expected}; HttpOnly; SameSite=Strict; Path=/{secure}"
+    )
+    return response
+
+
 @app.get("/")
 def index():
     return FileResponse("static/index.html")
@@ -331,6 +411,12 @@ def index():
 @app.get("/api/scan", response_model=ScanResponse)
 async def api_scan(path: str):
     b = resolve_base(path)
+    try:
+        recovered = recover_pending(b, min_age_seconds=30)
+    except (OSError, ValueError):
+        recovered = []
+    if recovered:
+        log(f"JOURNAL recuperado no scan: {', '.join(recovered)}")
     try:
         items = await asyncio.to_thread(scan_base, b)
     except ValueError as exc:
@@ -526,7 +612,9 @@ async def api_delete_token():
 async def api_suggest(q: str):
     try:
         items = await suggest_repos(q)
-    except (ValueError, RuntimeError) as exc:
+    except (DomainError, ValueError) as exc:
+        _raise_http(exc)
+    except RuntimeError as exc:
         raise HTTPException(400, str(exc))
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, f"Falha ao sugerir: {exc}")

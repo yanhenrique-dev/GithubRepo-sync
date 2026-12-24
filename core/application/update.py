@@ -10,6 +10,8 @@ from pathlib import Path
 from core import progress
 from core.application.deps import AppDeps
 from core.application.errors import (
+    InvalidTokenError,
+    RateLimitedError,
     RemoteBranchMissing,
     RemoteFailed,
     RemoteTimeout,
@@ -33,6 +35,8 @@ async def update_artifact(base: Path, name: str, deps: AppDeps) -> dict:
         deps.persist_branch(base, it, branch)
     except TimeoutError as exc:
         raise RemoteTimeout("Tempo esgotado consultando GitHub.") from exc
+    except (InvalidTokenError, RateLimitedError):
+        raise  # tipados (401/429): a rota traduz com Retry-After
     except ValueError as exc:
         raise RemoteBranchMissing(f"Falha ao consultar GitHub: branch {it['branch']} não existe.") from exc
     except Exception as exc:  # noqa: BLE001

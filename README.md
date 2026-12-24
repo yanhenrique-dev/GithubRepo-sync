@@ -144,7 +144,7 @@ Ver [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ## Operação segura
 
-- Mantenha Uvicorn em `127.0.0.1`; não exponha esta API sem autenticação própria. `ALLDOWN_ALLOW_REMOTE=1` remove bloqueio local, mas exige proxy/autenticação externa confiável.
+- Mantenha Uvicorn em `127.0.0.1`; não exponha esta API sem autenticação própria. `ALLDOWN_ALLOW_REMOTE=1` remove o bloqueio local e exige ALLDOWN_REMOTE_TOKEN (16+ caracteres): sem ele o servidor não sobe e todo /api/* exige o segredo (header Authorization Bearer ou login em /api/auth).
 - Use branch explícita no mapeamento quando quiser fixar uma branch; sem branch, o app consulta a branch padrão do repositório. Mapeamentos criados pela interface registram `branch_explicit`; arquivos legados com `branch: "main"` continuam compatíveis com fallback automático.
 - `.alldown`, arquivos de estado, backups e ZIPs têm limites de tamanho e swap transacional para evitar perda de conteúdo.
 

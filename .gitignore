@@ -12,3 +12,9 @@ venv/
 skills-lock.json
 .pytest_cache/
 .ruff_cache/
+.coverage
+*.corrupt-*
+.alldown-journal-*.json
+**/state.json.bak
+**/repos.json.bak
+**/config.json.bak

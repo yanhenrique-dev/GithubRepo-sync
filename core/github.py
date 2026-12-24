@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from . import settings
+from .application.errors import InvalidTokenError, RateLimitedError
 
 API = "https://api.github.com"
 _cache: dict[str, tuple[float, dict]] = {}
@@ -113,6 +114,7 @@ async def invalidate_clients() -> None:
             pass
     _rate_cache.clear()
     _cache.clear()
+    _branch_cache.clear()
 
 
 @asynccontextmanager
@@ -201,12 +203,27 @@ RATE_LIMIT_MSG = (
 )
 
 
+def _retry_after(resp: httpx.Response, default: int = 60) -> int:
+    """Segundos até poder repetir: Retry-After, senão x-ratelimit-reset, senão default."""
+    try:
+        headers = getattr(resp, "headers", None) or {}
+        raw = str(headers.get("retry-after", "")).strip()
+        if raw.isdigit():
+            return max(1, min(int(raw), 3600))
+        reset = str(headers.get("x-ratelimit-reset", "")).strip()
+        if reset.isdigit():
+            return max(1, min(int(reset) - int(time.time()), 3600))
+    except (AttributeError, TypeError, ValueError):
+        pass
+    return default
+
+
 def _check_rate_limit(resp: httpx.Response) -> None:
-    """Traduz 403/429 em uma mensagem acionável, em vez do erro cru do httpx."""
+    """Traduz 401/403/429 em erros tipados (a rota vira 401/429 com Retry-After)."""
     if resp.status_code == 429 or (resp.status_code == 403 and "rate limit" in resp.text.lower()):
-        raise RuntimeError(RATE_LIMIT_MSG)
+        raise RateLimitedError(RATE_LIMIT_MSG, retry_after=_retry_after(resp))
     if resp.status_code == 401:
-        raise RuntimeError("Token do GitHub inválido. Verifique em Preferências.")
+        raise InvalidTokenError("Token do GitHub inválido. Verifique em Preferências.")
 
 
 async def suggest_repos(query: str, limit: int = 5) -> list[dict]:
@@ -262,9 +279,11 @@ async def repo_default_branch(owner: str, repo: str) -> str | None:
             r = await client.get(f"{API}/repos/{owner}/{repo}")
         if r.status_code == 200:
             out = r.json().get("default_branch") or None
+        cacheable = r.status_code in (200, 404)
     except (httpx.HTTPError, OSError, TypeError, ValueError):
         return None
-    _cache_put(_branch_cache, key, (now, out), CACHE_MAX_ENTRIES)
+    if cacheable:
+        _cache_put(_branch_cache, key, (now, out), CACHE_MAX_ENTRIES)
     return out
 
 
@@ -281,9 +300,11 @@ async def repo_full_name_by_id(rid: str) -> str | None:
             full = r.json().get("full_name")
             if full and "/" in full:
                 out = full
+        cacheable = r.status_code in (200, 404)
     except (httpx.HTTPError, OSError, TypeError, ValueError):
         return None
-    _cache_put(_branch_cache, key, (now, out), CACHE_MAX_ENTRIES)
+    if cacheable:
+        _cache_put(_branch_cache, key, (now, out), CACHE_MAX_ENTRIES)
     return out
 
 
@@ -300,12 +321,12 @@ async def fetch_remote(owner: str, repo: str, branch: str = "main") -> dict:
         commit_resp = await client.get(f"{API}/repos/{owner}/{repo}/commits/{branch_q}")
         if commit_resp.status_code in (404, 422):
             raise ValueError(f"Repo ou branch não existe: {key}")
-        # Só a cota muda aqui: 401 continua virando HTTPStatusError (comportamento
-        # existente, coberto por teste). A mensagem de cota é acionável.
+        if commit_resp.status_code == 401:
+            raise InvalidTokenError("Token do GitHub inválido. Verifique em Preferências.")
         if commit_resp.status_code == 429 or (
             commit_resp.status_code == 403 and "rate limit" in commit_resp.text.lower()
         ):
-            raise RuntimeError(RATE_LIMIT_MSG)
+            raise RateLimitedError(RATE_LIMIT_MSG, retry_after=_retry_after(commit_resp))
         commit_resp.raise_for_status()
         commit = commit_resp.json()
 

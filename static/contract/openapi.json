@@ -517,6 +517,21 @@
         "title": "ProgressResponse",
         "type": "object"
       },
+      "RemoteAuthBody": {
+        "properties": {
+          "token": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "RemoteAuthBody",
+        "type": "object"
+      },
       "RollbackResponse": {
         "properties": {
           "name": {
@@ -1036,6 +1051,56 @@
           }
         },
         "summary": "Index"
+      }
+    },
+    "/api/auth": {
+      "get": {
+        "operationId": "api_auth_status_api_auth_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Api Auth Status"
+      },
+      "post": {
+        "operationId": "api_remote_login_api_auth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteAuthBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Api Remote Login"
       }
     },
     "/api/backup": {

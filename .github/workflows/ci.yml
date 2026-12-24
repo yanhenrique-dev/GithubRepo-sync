@@ -40,14 +40,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --check static/core.js static/api.js static/app.js
+      - run: |
+          for f in static/core.js static/api.js static/app.js static/theme.js; do
+            node --check "$f"
+          done
+          node --test tests/js/*.test.mjs
 
   secrets:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: |
-          ! grep -rE 'ghp_|gho_|github_pat_|AKIA|BEGIN .*PRIVATE KEY' \
+          ! grep -rE '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|BEGIN .*PRIVATE KEY' \
             --exclude-dir=.git --exclude-dir=.venv --exclude-dir=__pycache__ \
             --exclude=.env --exclude=ci.yml . \
           && ! git ls-files | grep -E '(^|/)\.env$|\.alldown/.*\.json$|\.bak-'

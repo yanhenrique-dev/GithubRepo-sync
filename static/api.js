@@ -21,28 +21,49 @@ class ApiError extends Error {
 }
 
 async function api(path, options = {}, timeoutMs = 90000) {
-  const controller = timeoutMs > 0 ? new AbortController() : null;
-  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
-  try {
-    const request = { ...options };
-    if (!request.signal && controller) request.signal = controller.signal;
-    const response = await fetch(path, request);
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const detail = payload && payload.detail;
-      throw new ApiError(
-        typeof detail === "string" ? detail : `HTTP ${response.status}`,
-        "HTTP",
-        response.status
-      );
+  const attempt = async () => {
+    const controller = timeoutMs > 0 ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const request = { ...options };
+      if (!request.signal && controller) request.signal = controller.signal;
+      const response = await fetch(path, request);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = payload && payload.detail;
+        throw new ApiError(
+          typeof detail === "string" ? detail : `HTTP ${response.status}`,
+          "HTTP",
+          response.status
+        );
+      }
+      return payload;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      if (error && error.name === "AbortError") throw new ApiError("Tempo esgotado", "TIMEOUT");
+      throw new ApiError(`Servidor local não respondeu: ${error.message}`, "NETWORK");
+    } finally {
+      if (timer) window.clearTimeout(timer);
     }
-    return payload;
+  };
+  try {
+    return await attempt();
   } catch (error) {
-    if (error instanceof ApiError) throw error;
-    if (error && error.name === "AbortError") throw new ApiError("Tempo esgotado", "TIMEOUT");
-    throw new ApiError(`Servidor local não respondeu: ${error.message}`, "NETWORK");
-  } finally {
-    if (timer) window.clearTimeout(timer);
+    // Modo remoto: 401 = pede o segredo uma vez, faz login (cookie HttpOnly)
+    // e repete o pedido original uma única vez.
+    const canPrompt =
+      error instanceof ApiError && error.status === 401 &&
+      typeof window !== "undefined" && typeof window.prompt === "function";
+    if (!canPrompt) throw error;
+    const token = window.prompt("Servidor em modo remoto: informe o token de acesso.");
+    if (!token) throw error;
+    const login = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    }).catch(() => null);
+    if (!login || !login.ok) throw error;
+    return attempt();
   }
 }
 
