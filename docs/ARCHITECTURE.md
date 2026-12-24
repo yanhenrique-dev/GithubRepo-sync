@@ -1,7 +1,8 @@
-# Arquitetura (guia rápido)
+# Arquitetura (guia rápido) — GithubRepo-sync
 
-> Diagnóstico completo, fontes e plano: [`ARQUITETURA-RECOMENDADA.md`](ARQUITETURA-RECOMENDADA.md).
+> Diagnóstico histórico, fontes e plano: [`archive/ARQUITETURA-RECOMENDADA.md`](archive/ARQUITETURA-RECOMENDADA.md).
 > Contrato de dados: [`CONTRACT.md`](CONTRACT.md).
+> Sistema de design: [`STYLEGUIDE.md`](STYLEGUIDE.md).
 
 ## Decisão
 
@@ -61,8 +62,8 @@ ocorrer, migrar para lock de arquivo (`filelock >= 3.20.1`, CVE-2025-68146).
 ## Fronteiras que não podem mudar sem o rito
 
 - `core/contract.py` é a autoridade. Nunca reger `static/contract/openapi.json` à mão.
-- As 18 funções `function` de topo do `app.js` são acessadas pelo `vm` dos 44 testes.
-  Nunca convertê-las em `const` arrow, IIFE ou módulo ES.
+- As funções `function` de topo dos scripts clássicos são acessadas pelo `vm` dos
+  testes de frontend. Nunca convertê-las em `const` arrow, IIFE ou módulo ES.
 - Literais de markup (ordem dos atributos, ids, `data-*`) são contrato dos testes
   e do CSS. `data-url-input` vem **antes** de `aria-label`.
 - `theme.js` é externo e bloqueante no `<head>` por causa do CSP `script-src 'self'`.
@@ -90,7 +91,7 @@ sendo propriedade do sandbox, `const` fica no escopo lexical):
 3. `static/app.js` (B + D + E) — construtores de HTML, adaptador DOM, rotas e `init()`.
 
 `theme.js` continua primeiro e síncrono no `<head>` (CSP). `consumer-fields.mjs`
-lê os três arquivos — a ordem de carga é contrato, não detalhe. Assets em `?v=15`.
+lê os três arquivos — a ordem de carga é contrato, não detalhe.
 
 ## Progresso de download
 
@@ -99,7 +100,7 @@ lê os três arquivos — a ordem de carga é contrato, não detalhe. Assets em 
 `update_zip_only`. `GET /api/progress` (`ProgressResponse`) devolve o download ativo
 mais recente com `percent`; o front faz polling de 250 ms só enquanto `state.busy`,
 troca a barra para `data-state="determinate"` e mostra "Baixando X de Y".
-Nada é persistido — é estado de UI, não de domínio. Assets em `?v=16`.
+Nada é persistido — é estado de UI, não de domínio.
 
 ## Gate (toda mudança)
 

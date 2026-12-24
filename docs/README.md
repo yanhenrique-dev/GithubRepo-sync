@@ -1,0 +1,10 @@
+# Documentação — GithubRepo-sync
+
+| Documento | Conteúdo |
+|---|---|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Guia rápido da arquitetura, camadas, locks e fronteiras que não podem mudar |
+| [CONTRACT.md](CONTRACT.md) | Contrato HTTP entre `core/contract.py`, FastAPI e `static/app.js` |
+| [STYLEGUIDE.md](STYLEGUIDE.md) | Sistema de design, tokens, primitives e regras visuais da interface |
+| [archive/](archive/) | Planos, auditorias e rascunhos históricos (anteriores à renomeação para GithubRepo-sync) |
+
+Para instalar e usar, comece pelo [README principal](../README.md).

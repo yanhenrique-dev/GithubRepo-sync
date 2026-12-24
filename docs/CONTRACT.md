@@ -16,7 +16,7 @@ core/contract.py          <- autoridade (modelos Pydantic)
 
 ## Regra de ouro
 
-> Um teste passa porque **os dois lados speakam o mesmo idioma**, não porque
+> Um teste passa porque **os dois lados falam o mesmo idioma**, não porque
 > cada um passou no seu próprio teste.
 
 ## O alarme de drift
@@ -107,8 +107,8 @@ protege isso.
 ## Verificação
 
 ```bash
-.venv/bin/python -m pytest tests/test_contract.py -q   # 17 testes
-node --test tests/js/contract-consumer.mjs               # (integrado no acima)
+.venv/bin/python -m pytest tests/test_contract.py -q
+node --test tests/js/*.test.mjs
 ```
 
 O `tests/test_contract.py` divide-se em: contrato existe · provider satisfaz o

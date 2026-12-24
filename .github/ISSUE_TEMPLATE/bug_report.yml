@@ -1,0 +1,42 @@
+name: Bug
+description: Reporte um comportamento incorreto do GithubRepo-sync
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Obrigado por reportar! Para falhas de segurança, use SECURITY.md em vez deste formulário."
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o comportamento observado e o esperado.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abra o app em ...
+        2. Escaneie a pasta ...
+        3. Clique em ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão do GithubRepo-sync
+      description: Aparece em /api/health ou no CHANGELOG.md
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Modo de uso
+      options:
+        - Terminal (uvicorn)
+        - Bandeja (githubreposync.sh / tray.py)
+        - Modo remoto (GHREPOSYNC_ALLOW_REMOTE=1)
+  - type: input
+    id: env
+    attributes:
+      label: Ambiente
+      placeholder: "Ex.: CachyOS, Python 3.14, navegador Firefox 140"

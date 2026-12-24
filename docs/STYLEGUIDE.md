@@ -1,4 +1,4 @@
-# STYLEGUIDE — RepoRefresh
+# STYLEGUIDE — GithubRepo-sync
 
 Replicação do sistema de design do **OpenCode Console** (`opencode.ai/console`).
 
@@ -16,11 +16,11 @@ Nenhum valor foi inventado. Se não está no CSS-fonte, não está aqui.
 | `static/shell.css` | Grid do app, topbar, page shell, as três telas |
 | `static/theme.js` | Aplica o tema antes da primeira pintura (bloqueante, por causa da CSP) |
 | `static/index.html` | Markup das três telas e a ordem de carga |
-| `STYLEGUIDE.md` | Este documento |
+| `docs/STYLEGUIDE.md` | Este documento |
 
 Ordem de carga no HTML: `theme.js` → `tokens.css` → `components.css` → `shell.css`.
-Versão única `?v=12` nos quatro assets + `theme.js` (antes `?v=1`/`?v=2`/sem versão,
-sempre inconsistente). `Cache-Control: immutable` no servidor para `?v=`.
+Versão única `?v=16` nos quatro assets + `theme.js`. `Cache-Control: immutable` no
+servidor para `?v=`.
 
 ## Convenção de atributos
 
@@ -75,7 +75,8 @@ Estados de interação são dirigidos por `:hover` **e** por `[data-state=…]`,
 
 O tema vive em `[data-color-scheme="light" | "dark"]` no `<html>`. O arquivo
 `static/theme.js` roda **externo e bloqueante** no `<head>` (sem `defer`), antes da
-primeira pintura: lê `localStorage["alldown.theme"]` e cai para `prefers-color-scheme`
+primeira pintura: lê `localStorage["ghreposync.theme"]` (com fallback legado
+`alldown.theme`) e cai para `prefers-color-scheme`
 — não há flash.
 
 > **Não mova isso para um `<script>` inline.** A CSP (`app.py`) é
