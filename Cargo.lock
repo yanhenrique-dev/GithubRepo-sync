@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "ghs-adapters"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -2454,7 +2454,7 @@ dependencies = [
 
 [[package]]
 name = "ghs-application"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2466,7 +2466,7 @@ dependencies = [
 
 [[package]]
 name = "ghs-desktop"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "ghs-adapters",
  "ghs-application",
@@ -2482,7 +2482,7 @@ dependencies = [
 
 [[package]]
 name = "ghs-domain"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "percent-encoding",
  "regex",
@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "ghs-platform"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "fs2",
  "ksni",
@@ -2504,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "ghs-server"
-version = "2.0.0-alpha.1"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "axum",

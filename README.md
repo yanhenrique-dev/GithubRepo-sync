@@ -6,14 +6,13 @@
 
 <p align="center">
   <strong>Atualizador local de repositórios do GitHub baixados em ZIP.</strong><br>
-  Escaneia a pasta, detecta o dono de cada repo, compara com o remoto e atualiza com backup e rollback — tudo em uma página, sem build.
+  Escaneia a pasta, detecta o dono de cada repo, compara com o remoto e atualiza com backup e rollback — agora com app desktop nativo em Rust + GPUI Kit e servidor HTTP compatível.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versão-1.0.1-4ade80?style=flat-square" alt="versão 1.0.0">
-  <img src="https://img.shields.io/badge/python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white" alt="python">
-  <img src="https://img.shields.io/badge/fastapi-0.141+-009688?style=flat-square&logo=fastapi&logoColor=white" alt="fastapi">
-  <img src="https://img.shields.io/badge/frontend-vanilla_js-F7DF1E?style=flat-square&logo=javascript&logoColor=black" alt="vanilla js">
+  <img src="https://img.shields.io/badge/versão-2.0.0-4ade80?style=flat-square" alt="versão 2.0.0">
+  <img src="https://img.shields.io/badge/rust-1.100+-dea584?style=flat-square&logo=rust&logoColor=white" alt="rust">
+  <img src="https://img.shields.io/badge/GPUI_Kit-1.1.0-8b5cf6?style=flat-square" alt="gpui kit">
   <img src="https://img.shields.io/badge/license-MIT-8a8a91?style=flat-square" alt="MIT">
 </p>
 
@@ -30,9 +29,37 @@
 | **ATUALIZA** | Baixa o archive pinado no commit verificado, troca a pasta (ou só o `.zip` no modo Só-ZIP) com backup `.bak` |
 | **REVERTE** | Volta para o backup em um clique |
 
-Tudo roda em `127.0.0.1`, com FastAPI + JavaScript puro, sem etapa de build e sem banco de dados.
+Tudo roda localmente em `127.0.0.1`, sem banco de dados. A v2.0.0 usa
+desktop nativo **Rust + GPUI Kit 1.1.0** e servidor **Axum** mantendo o contrato
+HTTP v1; o frontend web/Python da v1.0.1 permanece como legado compatível
+(`v1.x`) para rollback.
 
-## Começo rápido
+## v2.0.0 — instalação (Rust)
+
+Requisitos: Rust estável >= 1.100. No Linux (Ubuntu 24.04): `gcc g++ clang
+libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev
+libx11-xcb-dev libssl-dev libzstd-dev libasound2-dev vulkan-validationlayers
+libvulkan1`; no macOS/Windows, toolchain Rust + dependências do sistema.
+
+```bash
+# App desktop + servidor headless
+cargo build --release -p ghs-desktop -p ghs-server
+./target/release/githubreposync                 # app nativo
+./target/release/githubreposync-server --port 8000  # API v1 / automação
+```
+
+Pacotes prontos: `packaging/linux/package.sh` (tar.gz/deb),
+`packaging/macos/package.sh` (.app/tar.gz/dmg) e
+`packaging/windows/package.ps1` (zip/Inno Setup); releases publicados com
+`SHA256SUMS.txt` pelo workflow `.github/workflows/release.yml`. Guia de
+migração e rollback: [docs/MIGRATION-v2.md](docs/MIGRATION-v2.md).
+
+## v1 legado (Python/FastAPI) — disponível em `v1.x`
+
+> A instalação Python abaixo continua funcional e 100% compatível com o estado
+> em disco da v2, mas o frontend oficial a partir da 2.0.0 é o app nativo.
+
+### Começo rápido (v1)
 
 ```bash
 # 1. Clone e entre

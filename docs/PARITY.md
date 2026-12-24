@@ -60,17 +60,18 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Preferências em XDG | ✅ `XDG_CONFIG_HOME/githubreposync/ui.json` (dark, auto_scan, shortcuts, base_path, filter) com escrita atômica e testes |
 | Bandeja/SNI | ✅ `ksni` (StatusNotifierItem/KDE Plasma) com menu Abrir janela/Sair; fallback silencioso sem watcher/D-Bus |
 | Instância única | ✅ lock exclusivo `fs2` em `XDG_RUNTIME_DIR/githubreposync.lock` (ou temp) + teste |
-| Empacotamento Linux | 🟡 `package.sh` gera `.tar.gz` (desktop + servidor + desktop entry/ícone/licença) e `.deb` quando há `dpkg-deb`; validado localmente |
-| Empacotamento macOS | 🟡 `package.sh` gera `.app` + `.tar.gz` (e DMG/`.icns` quando rodado no macOS); layout validado localmente no Linux |
-| Empacotamento Windows | 🟡 `package.ps1` + `githubreposync.iss` geram ZIP portátil e instalador Inno Setup; validado via CI `windows-latest` |
-| Release CI (3 SOs, checksums, GitHub Release) | ✅ `.github/workflows/release.yml` (tags `v*`/dispatch; artefatos + `SHA256SUMS.txt`; release draft) |
-| Cutover final (`master` v2.0.0, remover Python/JS) | ⬜ decisão explícita pendente: `master` permanece v1.0.1 até aprovação |
+| Empacotamento Linux | ✅ `package.sh` gera `.tar.gz` (desktop + servidor + desktop entry/ícone/licença) e `.deb`; validado no runner `ubuntu-24.04` |
+| Empacotamento macOS | ✅ `package.sh` gera `.app` + `.tar.gz` + DMG/`.icns`; validado no runner `macos-latest` |
+| Empacotamento Windows | ✅ `package.ps1` + `githubreposync.iss` geram ZIP portátil e instalador Inno Setup; validado no runner `windows-latest` |
+| Release CI (3 SOs, checksums, GitHub Release) | ✅ `.github/workflows/release.yml` validado na tag `v2.0.0-rc.1` nos 3 SOs (artefatos + `SHA256SUMS.txt` + release draft) |
+| Cutover v2.0.0 (`master`, versão 2.0.0, tag e release) | ✅ PR #19 integrado em `master`, `Cargo.toml` em 2.0.0 e tag `v2.0.0` publicada |
+| Remoção do código Python/JS do `master` | ⬜ pós 1–2 releases estáveis da v2 (v1.0.1 preservada em `v1.x`) |
 
-> Evolução M5–M8 nesta iteração: backend Rust, servidor Axum e desktop GPUI
-> Kit estão funcionais e validados por dual-run Python × Rust (respostas JSON,
-> estado em disco, backups, rollback e leitura cruzada de estado). O
-> empacotamento dos três SOs e o workflow de release estão prontos; o merge
-> final em `master` e a tag `v2.0.0` aguardam decisão explícita (ver
+> Evolução M5–M8 concluída na v2.0.0: backend Rust, servidor Axum e desktop
+> GPUI Kit validados por dual-run Python × Rust (respostas JSON, estado em
+> disco, backups, rollback e leitura cruzada de estado); empacotamento
+> Linux/macOS/Windows e `release.yml` validados nos três runners; cutover
+> aprovado e executado com merge do PR #19 e tag `v2.0.0` (ver
 > [MIGRATION-v2.md](MIGRATION-v2.md)).
 
 ## Comandos de verificação atuais

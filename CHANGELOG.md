@@ -3,6 +3,24 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [2.0.0] — 2026-12-24
+
+### Adicionado
+- **App desktop nativo `githubreposync`** em Rust + GPUI Kit 1.1.0: telas Biblioteca (DataTable virtual, filtros, busca, fila Para revisar, mapa inline com sugestões), Atividade (log virtualizado com polling só na view ativa) e Preferências; tema claro/escuro, atalhos globais E/C com opt-out, i18n pt-BR, acessibilidade AccessKit e preferências em XDG.
+- **Servidor Rust `githubreposync-server`** (Axum) compatível com a API HTTP v1 (`/api/*`), autenticação local/remota, headers de segurança e contrato JSON v1.
+- **Paridade Python v1 × Rust v2** via dual-run (`scripts/dual_run/dual_run.py`): JSON normalizado, estado em disco, backups, rollback e leitura cruzada de estado nos dois sentidos.
+- **Empacotamento multiplataforma**: Linux (`.tar.gz` + `.deb`), macOS (`.app`, `.tar.gz`, DMG/`.icns`), Windows (ZIP portátil + Inno Setup), com `release.yml` gerando artefatos dos 3 SOs e `SHA256SUMS.txt`.
+- Bandeja SNI (Linux/KDE), instância única por lock de arquivo e gate local de cutover (`scripts/cutover_check.sh`).
+
+### Mudado
+- `master` passa a usar a v2.0.0 (Rust + GPUI Kit) como frontend oficial; o código/frontend Python/JS da v1.0.1 permanece como legado compatível no repositório (branch/tag `v1.x`) para rollback e será removido após 1–2 releases estáveis.
+- Estado em disco, backups, journals e contrato HTTP continuam compatíveis com a v1.0.1.
+- Guia de migração e rollback em `docs/MIGRATION-v2.md`.
+
+### Corrigido
+- Inclui todas as correções da 1.0.1 (recuperação de estado/.bak, migração `.alldown` em base somente-leitura, autenticação remota e cache de assets).
+- Pacote `.deb`: versão SemVer com `~` calculada sem expansão de tilde do shell (`2.0.0-alpha.1` → `2.0.0~alpha.1`).
+
 ## [1.0.1] — 2026-12-24
 
 ### Corrigido

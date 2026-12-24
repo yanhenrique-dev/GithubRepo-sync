@@ -1,7 +1,7 @@
 # Migração v1 (Python) → v2 (Rust + GPUI Kit)
 
-Este guia descreve o estado da branch `rewrite/rust-gpui`, como validar a
-paridade antes do cutover e como voltar para a v1 se necessário.
+Guia da versão 2.0.0: o que mudou, como validar a paridade e como voltar para
+a v1 se necessário.
 
 ## O que muda
 
@@ -13,7 +13,9 @@ paridade antes do cutover e como voltar para a v1 se necessário.
 - **Formato em disco compatível**: `repos.json`, `.ghreposync/state.json`,
   `.ghreposync/config.json`, backups `.bak-*` e journals
   `.ghreposync-journal-*.json` são compartilhados entre v1 e v2.
-- O frontend web Python/JS continua em `master` (v1.0.1) até o cutover.
+- O código Python/JS da v1.0.1 permanece no repositório congelado como legado
+  compatível (branch/tag `v1.x`) e será removido do `master` após 1–2 releases
+  estáveis da v2.
 
 ## Validar paridade (dual-run)
 
@@ -42,27 +44,24 @@ restaurado. No final, cada backend lê o estado final gravado pelo outro
 - Release: workflow `.github/workflows/release.yml` em tags `v*` gera
   artefatos dos 3 SOs, `SHA256SUMS.txt` e release draft.
 
-## Cutover v2.0.0 — checklist
+## Cutover v2.0.0 — executado
 
-O cutover real (merge em `master`, tag `v2.0.0`, remoção de Python/JS do
-master) **não é automático**; depende de decisão explícita. Antes de aprovar:
-
-1. Rodar o gate local: `scripts/cutover_check.sh` (fmt, clippy, testes Rust,
-   dual-run, empacotamento Linux/macOS, 201 pytest e 54 testes JS da v1).
-2. CI `rust.yml` verde (backend + desktop + dual-run).
-3. Rodar `release.yml` via `workflow_dispatch` e confirmar os 3 artefatos
-   (Linux/macOS/Windows) + checksums.
-4. Atualizar `Cargo.toml` de `2.0.0-alpha.1` para `2.0.0`, atualizar
-   `CHANGELOG.md` e README de instalação.
-5. Criar/atualizar o PR draft #19, revisar e fazer merge em `master`.
-6. Criar a tag `v2.0.0` (dispara o release workflow) e marcar a v1 como
-   legada (`release/v1.x`).
+1. Gate local `scripts/cutover_check.sh` verde (fmt, clippy, 49 testes Rust,
+   dual-run 9/9, empacotamento Linux/macOS, 201 pytest e 54 testes JS da v1).
+2. CI `rust.yml` verde (backend + dual-run + desktop Linux).
+3. Release RC `v2.0.0-rc.1` verde nos runners Linux, macOS e Windows
+   (`release.yml`), com artefatos e checksums gerados.
+4. `Cargo.toml` atualizado para `2.0.0`, `CHANGELOG.md` e README atualizados.
+5. PR #19 revisado e integrado em `master`; tag `v2.0.0` publicada disparando
+   o release workflow final (artefatos dos 3 SOs + `SHA256SUMS.txt`).
+6. v1 mantida como legado em `v1.0.1`/`v1.x` para rollback; remoção do código
+   Python/JS do `master` fica para depois de 1–2 releases estáveis da v2.
 
 ## Rollback para v1
 
 - O estado em disco é compatível nos dois sentidos: reinstalar a v1.0.1 e
   apontar para a mesma pasta base continua lendo `repos.json` e
-  `.ghreposync/state.json` (já validado no `cross-read-scan` do dual-run).
+  `.ghreposync/state.json` (validado no `cross-read-scan` do dual-run).
 - Backups `.bak-*` existentes nunca são apagados na migração inicial.
 - Se o desktop falhar, `githubreposync-server` Rust pode rodar como daemon
   headless compatível com o contrato v1.
