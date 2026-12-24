@@ -45,7 +45,7 @@ echo "Pacote Linux: $TARBALL"
 
 if command -v dpkg-deb >/dev/null 2>&1; then
   DEB_ARCH="$(case "$ARCH" in x86_64|amd64) echo amd64;; aarch64|arm64) echo arm64;; *) echo "$ARCH";; esac)"
-  DEB_VERSION="${VERSION//-/~}"
+  DEB_VERSION="$(printf '%s' "$VERSION" | tr '-' '~')"
   DEB_ROOT="$OUT_DIR/$NAME-deb"
   rm -rf "$DEB_ROOT"
   mkdir -p "$DEB_ROOT/DEBIAN"
