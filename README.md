@@ -131,9 +131,11 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 ├── tests/                  # backend + contrato (pytest)
 ├── tests/js/               # frontend (node --test, sem build)
 ├── docs/
+│   ├── README.md           # índice da documentação
 │   ├── ARCHITECTURE.md     # arquitetura, camadas, locks e fronteiras
 │   ├── CONTRACT.md         # contrato HTTP <-> frontend
 │   ├── STYLEGUIDE.md       # sistema de design
+│   ├── REWRITE-RUST-GPUI.md # plano de reescrita Rust + GPUI Kit 1.1.0
 │   └── archive/            # planos e auditorias históricas
 ├── .github/workflows/ci.yml
 ├── tray.py                 # app opcional com ícone na bandeja (Linux)

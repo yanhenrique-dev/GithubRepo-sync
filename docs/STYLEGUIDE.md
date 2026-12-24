@@ -2,9 +2,9 @@
 
 Replicação do sistema de design do **OpenCode Console** (`opencode.ai/console`).
 
-**Fonte de verdade:** `~/Downloads/opencode.ai/console/assets/index-Be-vq2Mk.css`
-(+ `badge-v2`, `segmented-control-v2`, `drawer`, `page-shell`, `inline-input-v2`, `admin-tabs`).
-Nenhum valor foi inventado. Se não está no CSS-fonte, não está aqui.
+**Fonte de verdade:** sistema visual do OpenCode Console (`opencode.ai/console`),
+extraído dos tokens e primitives originais; os desvios conscientes de contraste
+estão registrados abaixo. Se um valor não está neste guia, não está na interface.
 
 ## Arquivos
 
@@ -19,8 +19,8 @@ Nenhum valor foi inventado. Se não está no CSS-fonte, não está aqui.
 | `docs/STYLEGUIDE.md` | Este documento |
 
 Ordem de carga no HTML: `theme.js` → `tokens.css` → `components.css` → `shell.css`.
-Versão única `?v=16` nos quatro assets + `theme.js`. `Cache-Control: immutable` no
-servidor para `?v=`.
+Versão única `?v=16` nos assets de CSS/JS, `theme.js` e fontes. `Cache-Control: immutable`
+no servidor para `?v=`.
 
 ## Convenção de atributos
 

@@ -48,7 +48,7 @@ como `importá-lo` num teste. Três alternativas foram descartadas:
 - `jsdom`: dependência nova num projeto que hoje tem zero `node_modules`.
 
 Então a extração roda em Node (`tests/js/consumer-fields.mjs`), que já é
-dependência do projeto — o CI roda `node --check static/app.js`.
+dependência do projeto — o CI roda `node --check` nos quatro scripts de `static/`.
 
 ## Mudando o contrato
 

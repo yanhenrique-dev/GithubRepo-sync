@@ -108,7 +108,7 @@ Nada é persistido — é estado de UI, não de domínio.
 .venv/bin/python -m pytest tests/ -q
 node --test tests/js/*.test.mjs
 node tests/js/consumer-fields.mjs
-node --check static/app.js
+for f in static/core.js static/api.js static/app.js static/theme.js; do node --check "$f"; done
 .venv/bin/ruff check app.py core tray.py tests/
 .venv/bin/pyright --pythonpath .venv/bin/python app.py core tray.py
 ```
