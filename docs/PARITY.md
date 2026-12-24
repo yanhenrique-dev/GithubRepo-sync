@@ -35,9 +35,9 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
 | Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
 | Testes de API HTTP/auth/contrato | Python | 6 ✅ |
-| Testes de view-model/i18n/prefs/shortcuts/token/batch do desktop | JS | 10 ✅ |
+| Testes de view-model/i18n/prefs/shortcuts/token/batch + titlebar headless do desktop | JS | 12 ✅ |
 | Testes de bandeja SNI e instância única | — | 2 ✅ |
-| Total | 201 Python + 54 JS | **51 Rust** |
+| Total | 201 Python + 54 JS | **53 Rust** |
 
 ## Frontend GPUI Kit 1.1.0
 
@@ -45,6 +45,8 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 |---|---|
 | Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
+| Barra personalizada (titlebar) | ✅ `TitleBar` do GPUI Kit com `WindowDecorations::Client`, altura 48px, paleta v1, marca SVG `#i-mark` e “Aparência” na navegação; opções de janela cobertas por teste headless |
+| Barra de rolagem personalizada | ✅ páginas usam `.overflow_y_scrollbar()` (overlay do GPUI Kit) com trilho transparente e thumb nas cores da paleta v1 |
 | Alinhamento visual v1 (`docs/STYLEGUIDE.md`) | ✅ paleta escura/clara aplicada ao tema GPUI Kit, topbar 48px com marca/ícones, conexão GitHub e sync-state, página max 1280px, cards raio 8px, stat cards clicáveis (4), status-line tonal, `LiveRegion` oculto para anúncios |
 | Shell: topbar, navegação Biblioteca/Atividade/Preferências/Adicionar pasta, tema com ícone Sol/Lua | ✅ |
 | Preferências: switches Auto/Só-ZIP/Backup/Atalhos com descrições e tags de estado, card GitHub com token mascarado salvar/remover, status/cota, nota de segurança | ✅ |

@@ -26,19 +26,21 @@ use ghs_desktop::model::{
 };
 use ghs_desktop::prefs::{UiPrefs, load_prefs, save_prefs};
 use ghs_desktop::tr;
+use ghs_desktop::window::{BRAND_MARK_SVG, desktop_window_options};
 use ghs_domain::models::{CheckedItem, ProgressResponse, ScannedItem, Suggestion, TokenStatus};
 use ghs_platform::single_instance::SingleInstance;
 use ghs_platform::tray::{TrayAction, run_tray};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component as gpui_component;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, TitleBar, WindowExt as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     label::Label,
     live_region::LiveRegion,
     notification::NotificationType,
     progress::Progress,
+    scroll::ScrollableElement as _,
     switch::Switch,
     table::{Column, DataTable, TableDelegate, TableState},
     tag::Tag,
@@ -76,6 +78,8 @@ struct Palette {
     info_fg: Hsla,
     info_border: Hsla,
     hover: Hsla,
+    scrollbar_thumb: Hsla,
+    scrollbar_thumb_hover: Hsla,
 }
 
 fn color(hex: u32) -> Hsla {
@@ -114,6 +118,8 @@ impl Palette {
                 info_fg: color(0x7698fd),
                 info_border: color_alpha(0x7698fd47),
                 hover: color_alpha(0xffffff0f),
+                scrollbar_thumb: color_alpha(0xffffff33),
+                scrollbar_thumb_hover: color_alpha(0xffffff55),
             }
         } else {
             Self {
@@ -141,6 +147,8 @@ impl Palette {
                 info_fg: color(0x2c47c8),
                 info_border: color_alpha(0x2c47c83d),
                 hover: color_alpha(0x0000000a),
+                scrollbar_thumb: color_alpha(0x00000033),
+                scrollbar_thumb_hover: color_alpha(0x00000055),
             }
         }
     }
@@ -179,6 +187,9 @@ impl Palette {
             theme.colors.table_row_border = self.border_subtle;
             theme.colors.table_hover = self.surface2;
             theme.colors.table_even = self.surface1;
+            theme.colors.scrollbar = color_alpha(0x00000000);
+            theme.colors.scrollbar_thumb = self.scrollbar_thumb;
+            theme.colors.scrollbar_thumb_hover = self.scrollbar_thumb_hover;
             theme.colors.switch = self.surface3;
             theme.radius = px(6.);
             theme.radius_lg = px(12.);
@@ -687,6 +698,7 @@ impl GithubRepoSyncApp {
             map_task: None,
         };
         window.focus(&app.focus_handle, cx);
+        window.activate_window();
 
         let search_sub = cx.subscribe(&app.search_input, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -1656,20 +1668,80 @@ impl GithubRepoSyncApp {
         } else {
             tr("app.sync.ready")
         };
-        let nav_button = |id: &'static str, label: String, icon: IconName, view: AppView| {
-            let active = self.view == view;
-            let button = Button::new(id)
-                .icon(icon)
-                .label(label.clone())
-                .small()
+        let theme_icon = if self.dark {
+            IconName::Moon
+        } else {
+            IconName::Sun
+        };
+        let theme_title = if self.dark {
+            tr("app.theme.light")
+        } else {
+            tr("app.theme.dark")
+        };
+        let theme_appearance = tr("app.theme.appearance");
+
+        let nav_item = |id: &'static str,
+                        label: String,
+                        count: Option<usize>,
+                        icon: IconName,
+                        active: bool| {
+            let fg = if active { p.text1 } else { p.text2 };
+            let mut item = div()
+                .id(id)
+                .relative()
+                .flex()
+                .items_center()
+                .gap_2()
+                .h(px(30.))
+                .px_3()
+                .rounded(px(4.))
+                .cursor_pointer()
+                .text_color(fg)
                 .accessibility_id(id)
-                .accessibility_label(label);
-            let button = if active {
-                button.secondary()
-            } else {
-                button.ghost()
-            };
-            button.on_click(cx.listener(move |this, _, _, cx| {
+                .aria_label(label.clone())
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .when(active, |el| el.bg(p.surface2))
+                .hover(move |style| style.bg(p.surface2))
+                .child(Icon::new(icon).size(px(16.)).text_color(fg))
+                .child(Label::new(label).text_size(px(12.)).text_color(fg));
+            if let Some(value) = count {
+                item = item.child(
+                    div()
+                        .h(px(16.))
+                        .min_w(px(18.))
+                        .px_1()
+                        .rounded_full()
+                        .bg(p.surface3)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Label::new(value.to_string())
+                                .text_size(px(11.))
+                                .text_color(p.text2),
+                        ),
+                );
+            }
+            if active {
+                item = item.child(
+                    div()
+                        .absolute()
+                        .bottom(px(1.))
+                        .left(px(12.))
+                        .right(px(12.))
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(p.accent),
+                );
+            }
+            item
+        };
+
+        let switch_view = |view: AppView| {
+            cx.listener(move |this: &mut Self, _, _, cx: &mut Context<Self>| {
                 this.view = view;
                 if view == AppView::Activity {
                     this.start_log_polling(cx);
@@ -1677,175 +1749,196 @@ impl GithubRepoSyncApp {
                     this.log_task = None;
                 }
                 cx.notify();
-            }))
+            })
         };
-        let library_label = format!("{} {}", tr("app.nav.library"), counts.all);
-        let theme_label = if self.dark {
-            tr("app.theme.light")
-        } else {
-            tr("app.theme.dark")
-        };
-        let theme_icon = if self.dark {
-            IconName::Sun
-        } else {
-            IconName::Moon
-        };
+
+        let nav_library = nav_item(
+            "nav-library",
+            tr("app.nav.library"),
+            Some(counts.all),
+            IconName::LayoutDashboard,
+            self.view == AppView::Library,
+        )
+        .on_click(switch_view(AppView::Library));
+        let nav_add = nav_item(
+            "nav-add-folder",
+            tr("app.nav.add_folder"),
+            None,
+            IconName::FolderOpen,
+            false,
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.focus_path_input(window, cx)));
+        let nav_activity = nav_item(
+            "nav-activity",
+            tr("app.nav.activity"),
+            None,
+            IconName::ChartPie,
+            self.view == AppView::Activity,
+        )
+        .on_click(switch_view(AppView::Activity));
+        let nav_settings = nav_item(
+            "nav-settings",
+            tr("app.nav.settings"),
+            None,
+            IconName::Settings,
+            self.view == AppView::Settings,
+        )
+        .on_click(switch_view(AppView::Settings));
+        let nav_theme = nav_item(
+            "toggle-theme",
+            theme_appearance.clone(),
+            None,
+            theme_icon,
+            false,
+        )
+        .aria_label(format!("{theme_appearance} — {theme_title}"))
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.dark = !this.dark;
+            let mode = if this.dark {
+                gpui_component::ThemeMode::Dark
+            } else {
+                gpui_component::ThemeMode::Light
+            };
+            gpui_component::Theme::change(mode, Some(window), cx);
+            Palette::new(this.dark).apply(cx);
+            this.persist_prefs();
+            cx.notify();
+        }));
+
         let brand_title = tr("app.brand");
         let github_title = tr("app.settings.github_title");
         let badge_title = tr(badge.title_key);
         let badge_detail = badge.detail.clone();
         let check_label = tr("app.actions.check");
 
-        h_flex()
-            .h(px(48.))
-            .px_3()
-            .gap_3()
+        let brand = div()
+            .id("brand-home")
+            .flex()
             .items_center()
-            .bg(p.background)
+            .gap_3()
+            .flex_shrink_0()
+            .cursor_pointer()
+            .accessibility_id("brand-home")
+            .aria_label(brand_title.clone())
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(switch_view(AppView::Library))
+            .child(
+                div()
+                    .w(px(24.))
+                    .h(px(24.))
+                    .rounded(px(4.))
+                    .bg(p.accent)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Icon::default()
+                            .data(BRAND_MARK_SVG)
+                            .size(px(15.))
+                            .text_color(WHITE),
+                    ),
+            )
+            .child(
+                Label::new(brand_title)
+                    .text_size(px(15.))
+                    .text_color(p.text1),
+            );
+
+        let connection_card = div()
+            .id("connection-card")
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(px(30.))
+            .px_3()
+            .rounded(px(4.))
+            .cursor_pointer()
+            .accessibility_id("connection-card")
+            .aria_label(format!("{github_title} — {badge_title} — {badge_detail}"))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .hover(move |style| style.bg(p.hover))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.refresh_token_status(window, cx);
+            }))
+            .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(token_tone))
+            .child(
+                v_flex()
+                    .items_start()
+                    .child(
+                        Label::new(badge_title)
+                            .text_size(px(12.))
+                            .text_color(p.text1),
+                    )
+                    .child(
+                        Label::new(badge_detail)
+                            .text_size(px(10.))
+                            .text_color(p.text3),
+                    ),
+            );
+
+        let sync_state = h_flex()
+            .h(px(30.))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(sync_tone))
+            .child(
+                Label::new(sync_label)
+                    .text_size(px(12.))
+                    .text_color(p.text2),
+            );
+
+        let check_button = Button::new("header-check")
+            .secondary()
+            .small()
+            .h(px(28.))
+            .px(px(10.))
+            .text_size(px(12.))
+            .icon(IconName::RefreshCw)
+            .label(check_label.clone())
+            .tooltip(format!("{check_label} (C)"))
+            .accessibility_id("header-check")
+            .accessibility_label(check_label)
+            .disabled(self.busy)
+            .on_click(cx.listener(|this, _, window, cx| this.run_check(window, cx)));
+
+        TitleBar::new()
+            .h(px(48.))
+            .px(px(24.))
+            .bg(p.surface1)
             .border_b(px(1.))
             .border_color(p.border_subtle)
             .child(
                 h_flex()
-                    .gap_2()
+                    .w_full()
+                    .h_full()
                     .items_center()
-                    .flex_none()
-                    .child(
-                        div()
-                            .w(px(24.))
-                            .h(px(24.))
-                            .rounded(px(4.))
-                            .bg(p.accent)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(Icon::new(IconName::Github).size(px(15.)).text_color(WHITE)),
-                    )
-                    .child(
-                        Label::new(brand_title)
-                            .text_size(px(15.))
-                            .text_color(p.text1),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .flex_1()
-                    .min_w_0()
-                    .child(nav_button(
-                        "nav-library",
-                        library_label,
-                        IconName::LayoutDashboard,
-                        AppView::Library,
-                    ))
-                    .child(
-                        Button::new("nav-add-folder")
-                            .ghost()
-                            .small()
-                            .icon(IconName::FolderOpen)
-                            .label(tr("app.nav.add_folder"))
-                            .accessibility_id("nav-add-folder")
-                            .accessibility_label(tr("app.nav.add_folder"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.focus_path_input(window, cx);
-                            })),
-                    )
-                    .child(nav_button(
-                        "nav-activity",
-                        tr("app.nav.activity"),
-                        IconName::ChartPie,
-                        AppView::Activity,
-                    ))
-                    .child(nav_button(
-                        "nav-settings",
-                        tr("app.nav.settings"),
-                        IconName::Settings,
-                        AppView::Settings,
-                    )),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_none()
-                    .child(
-                        Button::new("connection-card")
-                            .ghost()
-                            .accessibility_id("connection-card")
-                            .accessibility_label(format!(
-                                "{github_title} — {badge_title} — {badge_detail}"
-                            ))
-                            .tooltip(tr("app.token.refresh"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.refresh_token_status(window, cx);
-                            }))
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(token_tone))
-                                    .child(
-                                        v_flex()
-                                            .items_start()
-                                            .gap_1()
-                                            .child(
-                                                Label::new(badge_title)
-                                                    .text_size(px(12.))
-                                                    .text_color(p.text1),
-                                            )
-                                            .child(
-                                                Label::new(badge_detail)
-                                                    .text_size(px(10.))
-                                                    .text_color(p.text3),
-                                            ),
-                                    ),
-                            ),
-                    )
+                    .gap_4()
+                    .child(brand)
                     .child(
                         h_flex()
-                            .gap_1()
                             .items_center()
-                            .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(sync_tone))
-                            .child(
-                                Label::new(sync_label)
-                                    .text_size(px(12.))
-                                    .text_color(p.text2),
-                            ),
+                            .gap_1()
+                            .child(nav_library)
+                            .child(nav_add)
+                            .child(nav_activity)
+                            .child(nav_settings)
+                            .child(nav_theme),
                     )
+                    .child(div().flex_1())
                     .child(
-                        Button::new("toggle-theme")
-                            .ghost()
-                            .small()
-                            .icon(theme_icon)
-                            .tooltip(theme_label.clone())
-                            .accessibility_id("toggle-theme")
-                            .accessibility_label(theme_label)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.dark = !this.dark;
-                                let mode = if this.dark {
-                                    gpui_component::ThemeMode::Dark
-                                } else {
-                                    gpui_component::ThemeMode::Light
-                                };
-                                gpui_component::Theme::change(mode, Some(window), cx);
-                                Palette::new(this.dark).apply(cx);
-                                this.persist_prefs();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("header-check")
-                            .secondary()
-                            .small()
-                            .icon(IconName::RefreshCw)
-                            .label(check_label.clone())
-                            .tooltip(format!("{check_label} (C)"))
-                            .accessibility_id("header-check")
-                            .accessibility_label(check_label)
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.run_check(window, cx);
-                            })),
+                        h_flex()
+                            .items_center()
+                            .gap_3()
+                            .child(connection_card)
+                            .child(sync_state)
+                            .child(check_button),
                     ),
             )
     }
@@ -2477,7 +2570,7 @@ impl GithubRepoSyncApp {
                 div()
                     .id("review-scroll")
                     .max_h(px(420.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(v_flex().gap_2().children(review_elements)),
             );
 
@@ -2609,7 +2702,7 @@ impl GithubRepoSyncApp {
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .w_full()
@@ -2848,7 +2941,7 @@ impl GithubRepoSyncApp {
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 v_flex()
                     .w_full()
@@ -3072,6 +3165,7 @@ impl Render for GithubRepoSyncApp {
             .child(content)
     }
 }
+
 fn main() {
     let _instance = match SingleInstance::acquire_default() {
         Ok(guard) => guard,
@@ -3095,7 +3189,9 @@ fn main() {
             gpui_component::ThemeMode::Light
         };
         gpui_component::Theme::change(mode, None, cx);
-        open_window(WindowOptions::default(), cx, |window, cx| {
+        Palette::new(prefs.dark).apply(cx);
+        let options = desktop_window_options();
+        open_window(options, cx, |window, cx| {
             cx.new(|cx| GithubRepoSyncApp::new(window, cx))
         })
         .detach_and_log_err(cx);
