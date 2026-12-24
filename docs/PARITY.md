@@ -41,13 +41,21 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Área | Status |
 |---|---|
 | Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
-| Spike de janela/tema/componentes (`Label`, `Button`, `Entity`) | ✅ (`crates/ghs-desktop/src/main.rs`) |
-| Shell (topbar, tema, i18n pt-BR, Backend trait local/remoto) | ⬜ M5 |
-| Preferências + token mascarado | ⬜ M5 |
-| Biblioteca (DataTable, filtros, fila, mapa, update/rollback, progresso) | ⬜ M6 |
-| Atividade/log + atalhos + acessibilidade AccessKit | ⬜ M6/M7 |
+| Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
+| Shell: topbar, navegação Biblioteca/Atividade/Preferências, tema claro/escuro, status bar | ✅ |
+| Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover | ✅ (preferências em arquivo XDG ainda ⬜) |
+| Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, lista de repos, Checar, Atualizar, Reverter | ✅ parcial (lista custom; `DataTable` virtual, filtros/busca, fila "Para revisar", mapeamento/sugestões e confirmações em diálogo ainda ⬜) |
+| Progresso/toasts de update em tempo real (ProgressBus na UI) | ⬜ (API/task pronta; UI ainda mostra status) |
+| Atividade: log do serviço + atualizar | ✅ parcial (sem polling/pausa e sem virtualização ainda) |
+| Atalhos E/C globais, i18n pt-BR, AccessKit/accessibility_id | ⬜ M6 |
 | Bandeja/SNI, instância única, empacotamento | ⬜ M7 |
 | Dual-run Python × Rust, paridade 100%, cutover v2.0.0 | ⬜ M8 |
+
+> Evolução M5/M6 nesta iteração: o app `githubreposync` abre uma janela real,
+> mantém-se estável e já executa scan/check/update/rollback e configurações
+> contra o backend Rust local. A paridade visual completa com os fluxos v1
+> (DataTable, filtros, fila, mapa inline, confirmações, progresso em tempo real,
+> acessibilidade e i18n) é o próximo bloco.
 
 ## Comandos de verificação atuais
 

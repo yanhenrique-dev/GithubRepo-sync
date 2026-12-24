@@ -2458,7 +2458,11 @@ dependencies = [
 name = "ghs-desktop"
 version = "2.0.0-alpha.1"
 dependencies = [
+ "ghs-adapters",
+ "ghs-application",
+ "ghs-domain",
  "gpui-kit",
+ "tokio",
 ]
 
 [[package]]
