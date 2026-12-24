@@ -329,6 +329,7 @@ impl AppService {
                 ));
             }
             let mut checked = CheckedItem::from_scanned(item.clone());
+            checked.item.branch = resolved_branch;
             checked.item.local_sha = local_sha.clone();
             checked.item.can_rollback = self.state.can_rollback(base, &state, &item.name, mode);
             checked.behind =
@@ -344,18 +345,18 @@ impl AppService {
             if let Some(canon) = remote.canonical_url.as_deref()
                 && item.github_url.as_deref() != Some(canon)
             {
-                let _guard = Self::state_lock_guard(base);
-                let mut mapping = self.state.load_mapping(base);
-                if let Some(current) = mapping.get_mut(&item.name)
-                    && current.url == item.github_url.clone().unwrap_or_default()
-                {
-                    current.url = canon.to_string();
-                    if let Err(err) = self.state.save_mapping(base, &mapping) {
-                        self.log
-                            .push(format!("RENAME {} não persistido: {}", item.name, err));
+                let old_url = item.github_url.clone().unwrap_or_default();
+                let result = self.state.update_mapping(base, &mut |mapping| {
+                    if let Some(current) = mapping.get_mut(&item.name)
+                        && current.url == old_url
+                    {
+                        current.url = canon.to_string();
                     }
+                });
+                if let Err(err) = result {
+                    self.log
+                        .push(format!("RENAME {} não persistido: {}", item.name, err));
                 }
-                drop(_guard);
                 checked.item.github_url = Some(canon.to_string());
                 if let Some((owner, repo)) = parse_github_url(canon) {
                     checked.item.owner = Some(owner);
