@@ -396,7 +396,7 @@ def test_rollback_limpa_local_sha(tmp_path):
 def test_save_state_sem_tmp_restante_e_roundtrip(tmp_path):
     save_state(tmp_path, {"p": {"local_sha": "a"}})
     assert load_state(tmp_path) == {"p": {"local_sha": "a"}}
-    leftovers = list((tmp_path / ".alldown").glob("*.tmp"))
+    leftovers = list((tmp_path / ".ghreposync").glob("*.tmp"))
     assert leftovers == []
 
 
@@ -410,7 +410,7 @@ def test_save_state_falha_no_replace_mantem_antigo(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         save_state(tmp_path, {"p": {"local_sha": "new"}})
     assert load_state(tmp_path) == {"p": {"local_sha": "old"}}
-    assert list((tmp_path / ".alldown").glob("*.tmp")) == []
+    assert list((tmp_path / ".ghreposync").glob("*.tmp")) == []
 
 
 def test_api_rollback_via_app_limpa_sha(tmp_path, monkeypatch):

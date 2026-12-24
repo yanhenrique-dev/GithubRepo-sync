@@ -15,7 +15,7 @@ def _client() -> TestClient:
 
 def test_salvar_token_escreve_env_e_nao_devolve_valor(tmp_path, monkeypatch):
     env = tmp_path / ".env"
-    env.write_text("REPOREFRESH_PORT=8000\nGITHUB_TOKEN=\n", encoding="utf-8")
+    env.write_text("GHREPOSYNC_PORT=8000\nGITHUB_TOKEN=\n", encoding="utf-8")
     monkeypatch.setattr(settings, "_ENV_PATH", env)
     monkeypatch.setenv("GITHUB_TOKEN", "")
 
@@ -27,13 +27,13 @@ def test_salvar_token_escreve_env_e_nao_devolve_valor(tmp_path, monkeypatch):
     assert "ghp_abc123" not in response.text
     text = env.read_text(encoding="utf-8")
     assert "GITHUB_TOKEN=ghp_abc123" in text
-    assert "REPOREFRESH_PORT=8000" in text
+    assert "GHREPOSYNC_PORT=8000" in text
     assert os.environ["GITHUB_TOKEN"] == "ghp_abc123"
 
 
 def test_remover_token_limpa_env_e_memoria(tmp_path, monkeypatch):
     env = tmp_path / ".env"
-    env.write_text("GITHUB_TOKEN=ghp_abc123\nALLDOWN_HOST=127.0.0.1\n", encoding="utf-8")
+    env.write_text("GITHUB_TOKEN=ghp_abc123\nGHREPOSYNC_HOST=127.0.0.1\n", encoding="utf-8")
     monkeypatch.setattr(settings, "_ENV_PATH", env)
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_abc123")
 
@@ -43,7 +43,7 @@ def test_remover_token_limpa_env_e_memoria(tmp_path, monkeypatch):
     assert response.status_code == 200
     text = env.read_text(encoding="utf-8")
     assert "GITHUB_TOKEN" not in text
-    assert "ALLDOWN_HOST=127.0.0.1" in text
+    assert "GHREPOSYNC_HOST=127.0.0.1" in text
     assert os.getenv("GITHUB_TOKEN", "") == ""
 
 

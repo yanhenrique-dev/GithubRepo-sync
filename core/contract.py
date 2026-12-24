@@ -160,6 +160,7 @@ class LogResponse(BaseModel):
 class HealthResponse(BaseModel):
     ok: bool
     service: str
+    version: str = ""
 
 
 class OkResponse(BaseModel):

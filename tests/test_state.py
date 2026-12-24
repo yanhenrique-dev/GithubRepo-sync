@@ -29,12 +29,12 @@ def test_state_roundtrip(tmp_path):
     state = {"proj": {"local_sha": "abc123", "last_check": "2026-01-01"}}
     save_state(tmp_path, state)
     assert load_state(tmp_path) == state
-    # arquivo mora em .alldown/state.json
-    assert (tmp_path / ".alldown" / "state.json").exists()
+    # arquivo mora em .ghreposync/state.json
+    assert (tmp_path / ".ghreposync" / "state.json").exists()
 
 
 def test_state_invalid_returns_empty(tmp_path):
-    fp = tmp_path / ".alldown"
+    fp = tmp_path / ".ghreposync"
     fp.mkdir()
     (fp / "state.json").write_text("{{{", encoding="utf-8")
     assert load_state(tmp_path) == {}
@@ -46,3 +46,16 @@ def test_config_roundtrip_and_default(tmp_path):
     assert load_config(tmp_path) == {"zip_only": True, "backup": True}
     save_config(tmp_path, {"zip_only": False, "backup": False})
     assert load_config(tmp_path) == {"zip_only": False, "backup": False}
+
+
+def test_legacy_state_dir_is_migrated(tmp_path):
+    legacy = tmp_path / ".alldown"
+    legacy.mkdir()
+    (legacy / "state.json").write_text(json.dumps({"proj": {"dir_sha": "abc"}}), encoding="utf-8")
+    (legacy / "config.json").write_text(json.dumps({"zip_only": True, "backup": False}), encoding="utf-8")
+
+    assert load_state(tmp_path) == {"proj": {"dir_sha": "abc"}}
+    assert load_config(tmp_path) == {"zip_only": True, "backup": False}
+    assert not legacy.exists()
+    assert (tmp_path / ".ghreposync" / "state.json").exists()
+    assert (tmp_path / ".ghreposync" / "config.json").exists()

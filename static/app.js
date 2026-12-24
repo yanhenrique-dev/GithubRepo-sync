@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RepoRefresh — aplicação
+   GithubRepo-sync — aplicação
    Toda a UI é montada só com os primitives de components.css.
    Contrato de atributos: data-component / data-variant / data-size / data-state.
    ========================================================================== */
@@ -97,7 +97,7 @@ const LOG_POLL_MS = 8000;
 const MAX_TOASTS = 4;
 
 if (!dom.repoList || !dom.reviewList || !dom.reviewSection || !dom.pathInput || !dom.status || !dom.pathError || !dom.themeColor || !dom.liveStatus) {
-  throw new Error("RepoRefresh: interface não carregada");
+  throw new Error("GithubRepo-sync: interface não carregada");
 }
 
 /* ------------------------------------------------------------------ utils */
@@ -540,7 +540,7 @@ function applyTheme(theme, persist = true) {
   dom.root.dataset.colorScheme = state.theme;
   dom.themeColor.setAttribute("content", THEME_COLORS[state.theme]);
   dom.themeIcon.setAttribute("href", state.theme === "dark" ? "#i-moon" : "#i-sun");
-  if (persist) storeSet("alldown.theme", state.theme);
+  if (persist) storeSet("ghreposync.theme", state.theme);
 }
 
 /* ------------------------------------------------------------- hash router */
@@ -587,7 +587,7 @@ function setView(view, options = {}) {
 function setFilter(filter, options = {}) {
   if (!FILTER_INFO[filter]) return;
   state.filter = filter;
-  storeSet("alldown.filter", state.filter);
+  storeSet("ghreposync.filter", state.filter);
   render();
   if (options.write !== false) writeHashState();
 }
@@ -601,12 +601,12 @@ function applyHashState() {
   }
   if (parsed.filter && parsed.filter !== state.filter) {
     state.filter = parsed.filter;
-    storeSet("alldown.filter", state.filter);
+    storeSet("ghreposync.filter", state.filter);
     changed = true;
   }
   if (parsed.query != null && parsed.query !== state.query) {
     state.query = parsed.query;
-    storeSet("alldown.query", state.query);
+    storeSet("ghreposync.query", state.query);
     changed = true;
   }
   if (changed) {
@@ -852,7 +852,7 @@ async function doScan(options = {}) {
   state.scanning = true;
   state.confirmRollback = null;
   state.confirmUpdate = null;
-  storeSet("alldown.path", path);
+  storeSet("ghreposync.path", path);
   setBusy(true);
   say("Escaneando pasta…", "info");
   try {
@@ -875,7 +875,7 @@ async function doScan(options = {}) {
     // Não sobrescreve o que o usuário digitou após esta tentativa falhar.
     if (dom.pathInput.value.trim() === path) {
       dom.pathInput.value = state.base || "";
-      storeSet("alldown.path", state.base || "");
+      storeSet("ghreposync.path", state.base || "");
       dom.pathInput.focus();
     }
     setPathError(`Falha no scan: ${error.message}`);
@@ -1234,8 +1234,8 @@ function cancelPendingScan() {
 function resetFilterAndQuery() {
   state.filter = "all";
   state.query = "";
-  storeSet("alldown.filter", "all");
-  storeSet("alldown.query", "");
+  storeSet("ghreposync.filter", "all");
+  storeSet("ghreposync.query", "");
   render();
   writeHashState();
 }
@@ -1348,18 +1348,18 @@ function handleAction(action, element) {
 
 /* -------------------------------------------------------------------- init */
 function init() {
-  state.query = storeGet("alldown.query") || "";
-  const storedFilter = storeGet("alldown.filter");
+  state.query = storeGet("ghreposync.query") || "";
+  const storedFilter = storeGet("ghreposync.filter");
   if (FILTER_INFO[storedFilter]) state.filter = storedFilter;
   const initialHash = parseHashState();
   if (initialHash.view) state.view = initialHash.view;
   if (initialHash.filter) state.filter = initialHash.filter;
   if (initialHash.query != null) state.query = initialHash.query;
 
-  applyTheme(storeGet("alldown.theme") || dom.root.dataset.colorScheme || "dark", false);
-  state.auto = storeGet("alldown.auto") !== "0";
-  state.shortcuts = storeGet("alldown.shortcuts") !== "0";
-  dom.pathInput.value = storeGet("alldown.path") || "";
+  applyTheme(storeGet("ghreposync.theme") || dom.root.dataset.colorScheme || "dark", false);
+  state.auto = storeGet("ghreposync.auto") !== "0";
+  state.shortcuts = storeGet("ghreposync.shortcuts") !== "0";
+  dom.pathInput.value = storeGet("ghreposync.path") || "";
 
   paintSwitches();
   render();
@@ -1424,7 +1424,7 @@ function registerEvents() {
     state.query = event.target.value;
     window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
-      storeSet("alldown.query", state.query);
+      storeSet("ghreposync.query", state.query);
       render();
       writeHashState();
     }, SEARCH_DEBOUNCE_MS);
@@ -1455,7 +1455,7 @@ function registerEvents() {
 
   dom.btnAuto.addEventListener("click", () => {
     state.auto = !state.auto;
-    storeSet("alldown.auto", state.auto ? "1" : "0");
+    storeSet("ghreposync.auto", state.auto ? "1" : "0");
     paintSwitches();
     say(state.auto ? "Detecção automática ativada." : "Detecção automática pausada.", "info", true);
     const value = dom.pathInput.value.trim();
@@ -1482,7 +1482,7 @@ function registerEvents() {
   // desativar atalho de tecla única).
   dom.btnShortcuts.addEventListener("click", () => {
     state.shortcuts = !state.shortcuts;
-    storeSet("alldown.shortcuts", state.shortcuts ? "1" : "0");
+    storeSet("ghreposync.shortcuts", state.shortcuts ? "1" : "0");
     paintSwitches();
     say(
       state.shortcuts

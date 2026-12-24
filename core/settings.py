@@ -1,9 +1,13 @@
 """Leitura validada das variáveis de ambiente.
 
 Antes cada módulo lia `os.getenv(...)` direto; uma variável inválida (porta
-"abc", ALLDOWN_ALLOW_REMOTE=sim) só explodia na hora de usar. Aqui validamos
+"abc", GHREPOSYNC_ALLOW_REMOTE=sim) só explodia na hora de usar. Aqui validamos
 uma vez no boot e falhamos cedo com mensagem clara — nunca logamos o valor do
 token (só "configurado"/"ausente").
+
+As variáveis novas usam o prefixo GHREPOSYNC_. Os nomes legados ALLDOWN_* e
+REPOREFRESH_PORT continuam aceitos como fallback para não quebrar instalações
+existentes.
 """
 from __future__ import annotations
 
@@ -15,6 +19,15 @@ _TRUE = {"1"}
 _REMOTE_VALUES = {"0", "1"}
 _ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{1,255}\Z")
+
+
+def _env_value(canonical: str, *legacy: str, default: str = "") -> str:
+    """Lê a variável canônica; se ausente/vazia, tenta os nomes legados em ordem."""
+    for name in (canonical, *legacy):
+        raw = os.getenv(name)
+        if raw is not None and str(raw).strip():
+            return str(raw).strip()
+    return default
 
 
 def github_token() -> str:
@@ -80,23 +93,30 @@ def clear_github_token() -> None:
 
 
 def allow_remote() -> bool:
-    raw = os.getenv("ALLDOWN_ALLOW_REMOTE", "0").strip()
+    raw = _env_value("GHREPOSYNC_ALLOW_REMOTE", "ALLDOWN_ALLOW_REMOTE", default="0")
     if raw not in _REMOTE_VALUES:
-        raise SystemExit(f"ALLDOWN_ALLOW_REMOTE deve ser '0' ou '1', recebido {raw!r}")
+        raise SystemExit(
+            f"GHREPOSYNC_ALLOW_REMOTE (ou ALLDOWN_ALLOW_REMOTE legado) deve ser '0' ou '1', recebido {raw!r}"
+        )
     return raw == "1"
 
 
 def remote_token() -> str:
     """Segredo compartilhado exigido nas chamadas /api/* quando remoto."""
-    return os.getenv("ALLDOWN_REMOTE_TOKEN", "").strip()
+    return _env_value("GHREPOSYNC_REMOTE_TOKEN", "ALLDOWN_REMOTE_TOKEN")
 
 
-def reporefresh_port() -> int:
-    raw = os.getenv("REPOREFRESH_PORT", os.getenv("ALLDOWN_PORT"))
-    if raw is None or not str(raw).strip():
+def host() -> str:
+    """Host de bind (loopback por padrão)."""
+    return _env_value("GHREPOSYNC_HOST", "ALLDOWN_HOST", default="127.0.0.1") or "127.0.0.1"
+
+
+def app_port() -> int:
+    raw = _env_value("GHREPOSYNC_PORT", "REPOREFRESH_PORT", "ALLDOWN_PORT", default="")
+    if not raw:
         return 8000
     try:
-        port = int(str(raw).strip())
+        port = int(raw)
     except ValueError:
         raise SystemExit(f"Porta inválida: {raw!r}")
     if not 1024 <= port <= 65535:
@@ -105,7 +125,7 @@ def reporefresh_port() -> int:
 
 
 def log_file() -> Path | None:
-    raw = os.getenv("ALLDOWN_LOG_FILE", "").strip()
+    raw = _env_value("GHREPOSYNC_LOG_FILE", "ALLDOWN_LOG_FILE")
     return Path(raw).expanduser() if raw else None
 
 
@@ -114,10 +134,10 @@ def validate() -> None:
     allow_remote()
     if allow_remote() and not re.fullmatch(r"[A-Za-z0-9_-]{16,255}", remote_token()):
         raise SystemExit(
-            "ALLDOWN_ALLOW_REMOTE=1 exige ALLDOWN_REMOTE_TOKEN de 16+ caracteres "
+            "GHREPOSYNC_ALLOW_REMOTE=1 exige GHREPOSYNC_REMOTE_TOKEN de 16+ caracteres "
             "(letras, números, _ ou -): segredo compartilhado das chamadas /api/*."
         )
-    reporefresh_port()
+    app_port()
     token = github_token()
     if token and any(c.isspace() for c in token):
         raise SystemExit("GITHUB_TOKEN malformado: contém espaços")
@@ -126,4 +146,4 @@ def validate() -> None:
         try:
             lf.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise SystemExit(f"ALLDOWN_LOG_FILE inválido: {exc}")
+            raise SystemExit(f"GHREPOSYNC_LOG_FILE inválido: {exc}")

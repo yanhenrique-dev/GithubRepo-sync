@@ -1,12 +1,32 @@
-/* RepoRefresh — CAMADA A: núcleo puro (formatação + classificação + seleção).
+/* GithubRepo-sync — CAMADA A: núcleo puro (formatação + classificação + seleção).
    Script clássico: funções de topo continuam visíveis no realm compartilhado.
    Carregado antes de app.js; não toca no DOM. */
 
+const STORE_PREFIX = "ghreposync.";
+const LEGACY_STORE_PREFIX = "alldown.";
+function legacyStoreKey(key) {
+  return key.startsWith(STORE_PREFIX) ? LEGACY_STORE_PREFIX + key.slice(STORE_PREFIX.length) : null;
+}
 function storeGet(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try {
+    const value = localStorage.getItem(key);
+    if (value !== null) return value;
+    const legacy = legacyStoreKey(key);
+    if (!legacy) return null;
+    const old = localStorage.getItem(legacy);
+    if (old !== null) {
+      localStorage.setItem(key, old);
+      localStorage.removeItem(legacy);
+    }
+    return old;
+  } catch { return null; }
 }
 function storeSet(key, value) {
-  try { localStorage.setItem(key, value); } catch { /* modo privado */ }
+  try {
+    localStorage.setItem(key, value);
+    const legacy = legacyStoreKey(key);
+    if (legacy) localStorage.removeItem(legacy);
+  } catch { /* modo privado */ }
 }
 function icon(name, size) {
   const attr = size ? ` data-size="${size}"` : "";

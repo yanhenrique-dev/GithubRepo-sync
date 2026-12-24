@@ -3,9 +3,9 @@ __pycache__/
 .venv/
 venv/
 .env
-.alldown/
+.ghreposync/
 *.bak-*
-/tmp/alldown/
+/tmp/ghreposync/
 
 # skills locais (nao publicar)
 .agents/
@@ -14,7 +14,7 @@ skills-lock.json
 .ruff_cache/
 .coverage
 *.corrupt-*
-.alldown-journal-*.json
+.ghreposync-journal-*.json
 **/state.json.bak
 **/repos.json.bak
 **/config.json.bak

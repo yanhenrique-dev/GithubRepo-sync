@@ -47,7 +47,13 @@ def test_api_local_client_policy():
 
 
 def test_health_endpoint_is_local_and_ready():
-    assert appmod.api_health() == {"ok": True, "service": "RepoRefresh"}
+    from core import __version__
+
+    assert appmod.api_health() == {
+        "ok": True,
+        "service": "GithubRepo-sync",
+        "version": __version__,
+    }
 
 
 def test_untrusted_host_header_is_rejected():
@@ -157,7 +163,7 @@ def test_state_symlink_is_not_followed(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "state.json").write_text('{"p":{"local_sha":"bad"}}', encoding="utf-8")
-    link = tmp_path / ".alldown"
+    link = tmp_path / ".ghreposync"
     link.symlink_to(outside, target_is_directory=True)
     assert statemod.load_state(tmp_path) == {}
     with pytest.raises(ValueError):
@@ -303,8 +309,8 @@ def test_rename_does_not_overwrite_new_mapping(tmp_path, monkeypatch):
 
 
 def test_config_does_not_coerce_string_to_true(tmp_path):
-    (tmp_path / ".alldown").mkdir()
-    (tmp_path / ".alldown" / "config.json").write_text(
+    (tmp_path / ".ghreposync").mkdir()
+    (tmp_path / ".ghreposync" / "config.json").write_text(
         '{"zip_only":"false","backup":"0"}', encoding="utf-8"
     )
     assert statemod.load_config(tmp_path) == {"zip_only": False, "backup": True}
@@ -314,7 +320,7 @@ def test_config_symlink_is_not_followed(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "config.json").write_text('{"zip_only":true}', encoding="utf-8")
-    (tmp_path / ".alldown").symlink_to(outside, target_is_directory=True)
+    (tmp_path / ".ghreposync").symlink_to(outside, target_is_directory=True)
     assert statemod.load_config(tmp_path) == {"zip_only": False, "backup": True}
 
 

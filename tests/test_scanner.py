@@ -55,12 +55,12 @@ def test_scan_base_tmp_dirs_zips_mapping(tmp_path):
     )
     # 4) item sem nada -> não mapeado
     (tmp_path / "lonely").mkdir()
-    # .alldown deve ser ignorado
-    (tmp_path / ".alldown").mkdir()
+    # .ghreposync deve ser ignorado
+    (tmp_path / ".ghreposync").mkdir()
 
     items = {i["name"]: i for i in scan_base(tmp_path)}
 
-    assert ".alldown" not in items
+    assert ".ghreposync" not in items
     assert items["octo__hello"]["mapped"] is True
     assert items["octo__hello"]["owner"] == "octo"
     assert items["octo__hello"]["github_url"] == "https://github.com/octo/hello"

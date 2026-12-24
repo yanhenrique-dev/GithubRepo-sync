@@ -54,4 +54,4 @@ jobs:
           ! grep -rE '(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16}|BEGIN .*PRIVATE KEY' \
             --exclude-dir=.git --exclude-dir=.venv --exclude-dir=__pycache__ \
             --exclude=.env --exclude=ci.yml . \
-          && ! git ls-files | grep -E '(^|/)\.env$|\.alldown/.*\.json$|\.bak-'
+          && ! git ls-files | grep -E '(^|/)\.env$|\.ghreposync/.*\.json$|\.alldown/.*\.json$|\.bak-'

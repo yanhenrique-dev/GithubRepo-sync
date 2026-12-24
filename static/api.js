@@ -1,4 +1,4 @@
-/* RepoRefresh — CAMADA C: transporte HTTP (ApiError + api + reconsulta).
+/* GithubRepo-sync — CAMADA C: transporte HTTP (ApiError + api + reconsulta).
    Script clássico carregado antes de app.js. */
 
 /* ==========================================================================

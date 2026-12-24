@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""RepoRefresh na bandeja do sistema (Linux).
+"""GithubRepo-sync na bandeja do sistema (Linux).
 
-Sobe o uvicorn, abre o navegador e fica como ícone vermelho na bandeja.
+Sobe o uvicorn, abre o navegador e fica como ícone na bandeja.
 Fechar pelo menu (Sair) = parar o servidor. Segunda execução só abre o navegador.
 
-Uso:  ./tray.py [porta]   (ou REPOREFRESH_PORT=8000 ./tray.py)
+Uso:  ./tray.py [porta]   (ou GHREPOSYNC_PORT=8000 ./tray.py)
 """
 from __future__ import annotations
 
@@ -44,15 +44,13 @@ if sys.platform.startswith("linux"):
 
 
 def _parse_port() -> int:
-    invoked_as_tray = Path(sys.argv[0]).name in {"tray.py", "reporefresh.sh"}
+    from core import settings
+
+    invoked_as_tray = Path(sys.argv[0]).name in {"tray.py", "githubreposync.sh", "reporefresh.sh"}
     if invoked_as_tray and len(sys.argv) > 1:
         raw = sys.argv[1]
     else:
-        raw = os.getenv("REPOREFRESH_PORT", os.getenv("ALLDOWN_PORT"))
-    from core import settings
-
-    if raw is None:
-        return settings.reporefresh_port()
+        return settings.app_port()
     try:
         port = int(raw)
     except (TypeError, ValueError):
@@ -63,15 +61,17 @@ def _parse_port() -> int:
 
 
 def _parse_host() -> str:
-    host = os.getenv("ALLDOWN_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    from core import settings
+
+    host = settings.host()
     try:
         ip = ipaddress.ip_address(host)
     except ValueError as exc:
         raise SystemExit(f"Host inválido: {host!r}") from exc
     if not ip.is_loopback and host not in {"0.0.0.0", "::"}:
         raise SystemExit(f"Host remoto não permitido: {host}")
-    if not ip.is_loopback and os.getenv("ALLDOWN_ALLOW_REMOTE", "0").strip() != "1":
-        raise SystemExit("Host remoto exige ALLDOWN_ALLOW_REMOTE=1")
+    if not ip.is_loopback and not settings.allow_remote():
+        raise SystemExit("Host remoto exige GHREPOSYNC_ALLOW_REMOTE=1")
     return host
 
 
@@ -84,7 +84,7 @@ PORT = _parse_port()
 CONNECT_HOST = "127.0.0.1" if BIND_HOST in {"0.0.0.0", "::"} else BIND_HOST
 URL = f"http://{_url_host(CONNECT_HOST)}:{PORT}/"
 
-_RUN_DIR = Path(os.getenv("XDG_RUNTIME_DIR", Path.home() / ".cache" / "reporefresh"))
+_RUN_DIR = Path(os.getenv("XDG_RUNTIME_DIR", Path.home() / ".cache" / "githubreposync"))
 if _RUN_DIR.exists() and _RUN_DIR.is_symlink():
     raise SystemExit(f"Diretório de execução seguro é obrigatório: {_RUN_DIR}")
 _RUN_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -92,9 +92,9 @@ try:
     _RUN_DIR.chmod(0o700)
 except OSError:
     pass
-LOCK = _RUN_DIR / f"reporefresh-{PORT}.lock"
-LOG = _RUN_DIR / f"reporefresh-{PORT}.log"
-TRAY_LOG = _RUN_DIR / f"reporefresh-{PORT}-tray.log"
+LOCK = _RUN_DIR / f"githubreposync-{PORT}.lock"
+LOG = _RUN_DIR / f"githubreposync-{PORT}.log"
+TRAY_LOG = _RUN_DIR / f"githubreposync-{PORT}-tray.log"
 
 
 def _open_log(path: Path):
@@ -110,7 +110,7 @@ def _tlog(msg: str) -> None:
             fh.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
     except (OSError, subprocess.SubprocessError):
         pass
-ICON = ROOT / "static" / "tray-red.png"
+ICON = ROOT / "static" / "icon-180.png"
 
 
 def port_open() -> bool:
@@ -203,14 +203,21 @@ def _ensure_shortcut() -> None:
     try:
         apps = Path.home() / ".local" / "share" / "applications"
         apps.mkdir(parents=True, exist_ok=True)
-        dest = apps / "reporefresh.desktop"
+        dest = apps / "githubreposync.desktop"
+        legacy = apps / "reporefresh.desktop"
+        if legacy.is_file() and not legacy.is_symlink():
+            try:
+                if str(ROOT / "reporefresh.sh") in legacy.read_text(encoding="utf-8"):
+                    legacy.unlink()
+            except OSError:
+                pass
         content = (
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=RepoRefresh\n"
-            "Comment=Updater local de repos GitHub (bandeja do sistema)\n"
-            f"Exec={shlex.quote(str(ROOT / 'reporefresh.sh'))}\n"
-            f"Icon={shlex.quote(str(ROOT / 'static' / 'tray-red.png'))}\n"
+            "Name=GithubRepo-sync\n"
+            "Comment=Atualizador local de repositórios do GitHub (bandeja do sistema)\n"
+            f"Exec={shlex.quote(str(ROOT / 'githubreposync.sh'))}\n"
+            f"Icon={shlex.quote(str(ROOT / 'static' / 'icon-180.png'))}\n"
             "Terminal=false\n"
             "Categories=Development;\n"
             "StartupNotify=false\n"
@@ -224,7 +231,7 @@ def _ensure_shortcut() -> None:
 def _notify(msg: str) -> None:
     """Erro visível: no menu não há terminal, stderr morre calado."""
     try:
-        subprocess.run(["notify-send", "RepoRefresh", msg], timeout=5, check=False)
+        subprocess.run(["notify-send", "GithubRepo-sync", msg], timeout=5, check=False)
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -317,7 +324,7 @@ def _run() -> int:
     if sni_backend is not None:
         module, Image = sni_backend
         icon = module.SniIcon(
-            f"RepoRefresh :{PORT}",
+            f"GithubRepo-sync :{PORT}",
             Image.open(ICON),
             [
                 ("Abrir no navegador", lambda: webbrowser.open(URL)),
@@ -347,9 +354,9 @@ def _run() -> int:
             resample = getattr(Image, "Resampling", Image).LANCZOS
             icon_image = icon_image.resize((32, 32), resample)
         icon = pystray.Icon(
-            "RepoRefresh",
+            "GithubRepo-sync",
             icon_image,
-            f"RepoRefresh :{PORT}",
+            f"GithubRepo-sync :{PORT}",
             menu=Menu(
                 MenuItem("Abrir no navegador", lambda _i, _it: webbrowser.open(URL)),
                 MenuItem("Reiniciar servidor", restart),

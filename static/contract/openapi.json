@@ -354,6 +354,11 @@
           "service": {
             "title": "Service",
             "type": "string"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
           }
         },
         "required": [
@@ -1032,8 +1037,8 @@
     }
   },
   "info": {
-    "title": "RepoRefresh",
-    "version": "0.1.0"
+    "title": "GithubRepo-sync",
+    "version": "1.0.0"
   },
   "openapi": "3.1.0",
   "paths": {

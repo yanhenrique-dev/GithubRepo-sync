@@ -72,7 +72,7 @@ def invalidate_remote(owner: str, repo: str, branch: str) -> None:
 
 def _headers() -> dict[str, str]:
     token = settings.github_token()
-    h = {"Accept": "application/vnd.github+json", "User-Agent": "reporefresh"}
+    h = {"Accept": "application/vnd.github+json", "User-Agent": "githubreposync"}
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h

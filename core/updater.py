@@ -76,7 +76,8 @@ _MAX_BYTES = 500 * 1024 * 1024  # 500 MB: sem teto, zip gigante esgota disco
 _DOWNLOAD_TIMEOUT = 300.0  # 5 min totais: servidor lento não prende para sempre
 _MAX_ENTRIES = 50000  # zip-bomb: entradas demais nem começam
 _MAX_TOTAL_UNCOMPRESSED = 2 * 1024 * 1024 * 1024  # 2 GB somados
-_JOURNAL_GLOB = ".alldown-journal-*.json"  # journal pré-troca (recuperação pós-kill)
+_JOURNAL_GLOB = ".ghreposync-journal-*.json"  # journal pré-troca (recuperação pós-kill)
+_LEGACY_JOURNAL_GLOB = ".alldown-journal-*.json"  # journals deixados por versões antigas
 
 _FORBIDDEN_BASES = frozenset({
     "/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64",
@@ -169,7 +170,7 @@ def _unique_backup(base: Path, name: str, suffix: str = "") -> Path:
 
 def _unique_swap_path(base: Path, name: str, suffix: str = "") -> Path:
     for _ in range(20):
-        cand = base / f".{name}{suffix}.alldown-old-{_stamp()}"
+        cand = base / f".{name}{suffix}.ghreposync-old-{_stamp()}"
         if not cand.exists() and not cand.is_symlink():
             _confine(base, cand.name)
             return cand
@@ -208,7 +209,7 @@ def _move_atomic(src: Path | str, dst: Path | str) -> None:
 
 
 def _journal_path(base: Path, name: str) -> Path:
-    return base / f".alldown-journal-{name}.json"
+    return base / f".ghreposync-journal-{name}.json"
 
 
 def _write_journal(base: Path, name: str, payload: dict) -> None:
@@ -230,16 +231,25 @@ def _write_journal(base: Path, name: str, payload: dict) -> None:
     _fsync_dir(base)
 
 
-def _clear_journal(base: Path, name: str) -> None:
+def _clear_journal_file(fp: Path, base: Path) -> None:
     try:
-        _journal_path(base, name).unlink()
+        fp.unlink()
     except OSError:
         pass
     _fsync_dir(base)
 
 
+def _clear_journal(base: Path, name: str) -> None:
+    _clear_journal_file(_journal_path(base, name), base)
+
+
 def _cleanup_old_swaps(base: Path, name: str) -> None:
-    prefixes = (f".{name}.alldown-old-", f".{name}.zip.alldown-old-")
+    prefixes = (
+        f".{name}.ghreposync-old-",
+        f".{name}.zip.ghreposync-old-",
+        f".{name}.alldown-old-",
+        f".{name}.zip.alldown-old-",
+    )
     try:
         entries = list(base.iterdir())
     except OSError:
@@ -275,7 +285,13 @@ def recover_pending(base: Path, name: str | None = None, *, min_age_seconds: flo
     """
     if base.is_symlink() or not base.is_dir():
         return []
-    journals = [_journal_path(base, name)] if name else sorted(base.glob(_JOURNAL_GLOB))
+    if name:
+        journals = [_journal_path(base, name)]
+        legacy = base / f".alldown-journal-{name}.json"
+        if legacy.exists():
+            journals.append(legacy)
+    else:
+        journals = sorted(set(base.glob(_JOURNAL_GLOB)) | set(base.glob(_LEGACY_JOURNAL_GLOB)))
     recovered: list[str] = []
     for jp in journals:
         if jp.is_symlink() or not jp.is_file():
@@ -310,13 +326,13 @@ def recover_pending(base: Path, name: str | None = None, *, min_age_seconds: flo
         if not target.exists() and backup is not None and backup.exists() and not backup.is_symlink():
             _move_atomic(backup, target)
             recovered.append(jname)
-        _clear_journal(base, jname)
+        _clear_journal_file(jp, base)
         _cleanup_old_swaps(base, jname)
     return recovered
 
 
 def _headers_for(host: str, token: str) -> dict[str, str]:
-    h = {"User-Agent": "reporefresh"}
+    h = {"User-Agent": "githubreposync"}
     if token and host.lower() in _ALLOWED_TOKEN_HOSTS:
         h["Authorization"] = f"Bearer {token}"
     return h
@@ -349,7 +365,7 @@ def download_zip(
     if progress_name:
         progress.start(progress_name)
     _check_https_host(url)
-    tmpdir = Path(tempfile.mkdtemp(prefix=".alldown-", dir=str(tmp_parent) if tmp_parent else None))
+    tmpdir = Path(tempfile.mkdtemp(prefix=".ghreposync-", dir=str(tmp_parent) if tmp_parent else None))
     tmp = tmpdir / "src.zip"
     try:
         cur = url
@@ -507,7 +523,7 @@ def extract_root(zip_path: Path, dest: Path) -> Path:
 
 def _cleanup_download(zip_path: Path, base: Path) -> None:
     parent = zip_path.parent
-    if parent != base and parent.name.startswith(".alldown-"):
+    if parent != base and parent.name.startswith((".ghreposync-", ".alldown-")):
         shutil.rmtree(parent, ignore_errors=True)
 
 
@@ -537,7 +553,7 @@ def update_one(
         )
         work: Path | None = None
         try:
-            work = Path(tempfile.mkdtemp(prefix=f".{name}.alldown-", dir=str(base)))
+            work = Path(tempfile.mkdtemp(prefix=f".{name}.ghreposync-", dir=str(base)))
             root = extract_root(zip_path, work / "extracted")
             old_bytes = _dir_bytes(target) if target.is_dir() else None
             new_bytes = _dir_bytes(root)

@@ -81,8 +81,8 @@ function makeEl(tag = "div", id = "") {
  * @param {object} [opts]
  * @param {object} [opts.scan]   payload devolvido por /api/scan
  * @param {object[]} [opts.check] items devolvidos por /api/check
- * @param {string} [opts.path]   valor semeado em localStorage["alldown.path"]
- * @param {boolean} [opts.autoScan] semeia localStorage["alldown.auto"]="1"
+ * @param {string} [opts.path]   valor semeado em localStorage["ghreposync.path"]
+ * @param {boolean} [opts.autoScan] semeia localStorage["ghreposync.auto"]="1"
  * @param {Function} [opts.fetchImpl] substitui o stub de fetch (para simular
  *        timeout, rede caída e respostas por endpoint)
  */
@@ -228,8 +228,8 @@ export function loadApp(opts = {}) {
   sandbox.globalThis = sandbox;
   sandbox.self = sandbox;
 
-  if (path) sandbox.localStorage.setItem("alldown.path", path);
-  if (autoScan) sandbox.localStorage.setItem("alldown.auto", "1");
+  if (path) sandbox.localStorage.setItem("ghreposync.path", path);
+  if (autoScan) sandbox.localStorage.setItem("ghreposync.auto", "1");
 
   vm.createContext(sandbox);
   for (const name of SCRIPTS) {

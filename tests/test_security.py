@@ -118,10 +118,12 @@ def test_tray_lock_exclusivo(tmp_path, monkeypatch):
 def test_tray_porta_invalida(monkeypatch):
     import tray
 
-    monkeypatch.setenv("REPOREFRESH_PORT", "abc")
+    monkeypatch.delenv("REPOREFRESH_PORT", raising=False)
+    monkeypatch.delenv("ALLDOWN_PORT", raising=False)
+    monkeypatch.setenv("GHREPOSYNC_PORT", "abc")
     with pytest.raises(SystemExit):
         tray._parse_port()
-    monkeypatch.setenv("REPOREFRESH_PORT", "80")
+    monkeypatch.setenv("GHREPOSYNC_PORT", "80")
     with pytest.raises(SystemExit):
         tray._parse_port()
-    monkeypatch.delenv("REPOREFRESH_PORT")
+    monkeypatch.delenv("GHREPOSYNC_PORT")

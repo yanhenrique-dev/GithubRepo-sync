@@ -1,4 +1,4 @@
-"""Estado local: repos.json (mapeamento) + .alldown/state.json (SHAs)."""
+"""Estado local: repos.json (mapeamento) + .ghreposync/state.json (SHAs)."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,8 @@ _state_locks: dict[str, threading.RLock] = {}
 # Bound: bases descartadas não carregam mais locks depois do cap.
 _STATE_LOCK_MAX = 256
 MAX_JSON_BYTES = 4 * 1024 * 1024
+STATE_DIR_NAME = ".ghreposync"
+LEGACY_STATE_DIR_NAME = ".alldown"
 
 
 def _base_key(base: Path) -> str:
@@ -129,12 +131,34 @@ def _json_text(value) -> str:
     return text
 
 
+def state_dir(base: Path) -> Path:
+    """Diretório de estado da pasta, migrando .alldown (legado) para .ghreposync.
+
+    A renomeação é atômica no mesmo filesystem. Symlinks nunca são seguidos:
+    um .alldown/.ghreposync symlinkado continua sendo rejeitado na leitura e
+    na escrita.
+    """
+    current = base / STATE_DIR_NAME
+    legacy = base / LEGACY_STATE_DIR_NAME
+    if (
+        not current.exists()
+        and not current.is_symlink()
+        and not legacy.is_symlink()
+        and legacy.is_dir()
+    ):
+        try:
+            os.replace(legacy, current)
+        except OSError:
+            pass
+    return current
+
+
 def repos_file(base: Path) -> Path:
     return base / "repos.json"
 
 
 def state_file(base: Path) -> Path:
-    return base / ".alldown" / "state.json"
+    return state_dir(base) / "state.json"
 
 
 def load_mapping(base: Path) -> dict[str, dict]:
@@ -238,7 +262,7 @@ def _bool_value(value, default: bool) -> bool:
 
 
 def load_config(base: Path) -> dict:
-    fp = base / ".alldown" / "config.json"
+    fp = state_dir(base) / "config.json"
     if fp.parent.is_symlink() or fp.is_symlink():
         return {"zip_only": False, "backup": True}
     data = _read_json(fp, {})
@@ -251,7 +275,7 @@ def load_config(base: Path) -> dict:
 
 
 def save_config(base: Path, config: dict) -> None:
-    fp = base / ".alldown" / "config.json"
+    fp = state_dir(base) / "config.json"
     normalized = {
         "zip_only": _bool_value(config.get("zip_only"), False),
         "backup": _bool_value(config.get("backup"), True),

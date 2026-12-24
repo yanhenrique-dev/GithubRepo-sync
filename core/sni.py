@@ -156,7 +156,7 @@ class SniIcon:
             bus.emit_signal(None, ITEM_PATH, SNI_IFACE, "NewStatus", GLib.Variant("(s)", ("Active",)))
             bus.emit_signal(None, MENU_PATH, MENU_IFACE, "LayoutUpdated", GLib.Variant("(u)", (1,)))
         except Exception as exc:
-            print(f"RepoRefresh: falha ao registrar ícone na bandeja: {exc}", flush=True)
+            print(f"GithubRepo-sync: falha ao registrar ícone na bandeja: {exc}", flush=True)
             return True  # tenta de novo
         return False  # registrado: não agenda outra tentativa
 
@@ -164,7 +164,7 @@ class SniIcon:
         if iface != SNI_IFACE:
             return None
         if prop == "Id":
-            return GLib.Variant("s", "RepoRefresh")
+            return GLib.Variant("s", "GithubRepo-sync")
         if prop == "Category":
             return GLib.Variant("s", "ApplicationStatus")
         if prop == "Status":

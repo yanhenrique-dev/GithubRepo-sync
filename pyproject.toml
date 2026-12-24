@@ -1,3 +1,12 @@
+[project]
+name = "githubreposync"
+version = "1.0.0"
+description = "Atualizador local de repositórios do GitHub baixados em ZIP, com backup, rollback e interface web sem build."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "yanhenrique-dev" }]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 120

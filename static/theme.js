@@ -4,7 +4,7 @@
 (function () {
   var root = document.documentElement;
   try {
-    var stored = localStorage.getItem("alldown.theme");
+    var stored = localStorage.getItem("ghreposync.theme") || localStorage.getItem("alldown.theme");
     var theme =
       stored === "light" || stored === "dark"
         ? stored

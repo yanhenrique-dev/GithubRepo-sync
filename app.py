@@ -1,4 +1,4 @@
-"""RepoRefresh — FastAPI local. Roda: uvicorn app:app --port 8000."""
+"""GithubRepo-sync — FastAPI local. Roda: uvicorn app:app --port 8000."""
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from core import progress, settings
+from core import __version__, progress, settings
 from core.application.check import check_all
 from core.application.deps import AppDeps
 from core.application.errors import DomainError, RateLimitedError
@@ -102,7 +102,7 @@ def _check_name(name: str) -> None:
 def log(msg: str) -> None:
     line = str(msg).replace("\r", " ").replace("\n", " ")[:1000]
     LOG.append(line)
-    # Opcional: teto persistente (ALLDOWN_LOG_FILE) — o deque em memória some
+    # Opcional: teto persistente (GHREPOSYNC_LOG_FILE) — o deque em memória some
     # no restart. Mesma sanitização e limite de tamanho, sem vazar segredos
     # (mensagens vêm de operações locais, token nunca entra).
     log_file = settings.log_file()
@@ -121,14 +121,14 @@ def log(msg: str) -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     settings.validate()
-    log("REPOREFRESH PRONTO.")
+    log("GITHUBREPOSYNC PRONTO.")
     yield
     from core.github import close_clients
 
     await close_clients()
 
 
-app = FastAPI(title="RepoRefresh", lifespan=lifespan)
+app = FastAPI(title="GithubRepo-sync", version=__version__, lifespan=lifespan)
 # M11: /static puro transfere ~100KB de CSS + 47KB de JS sem compressão.
 # GZip reduz o cold load para ~15KB sem tocar em rota ou contrato.
 app.add_middleware(GZipMiddleware, minimum_size=500)
@@ -166,11 +166,11 @@ def _same_origin(request: Request) -> bool:
     return parsed.scheme in {"http", "https"} and parsed.netloc == request.headers.get("host")
 
 
-_REMOTE_COOKIE = "alldown_remote"
+_REMOTE_COOKIE = "ghreposync_remote"
 
 
 def _remote_authorized(request: Request) -> bool:
-    """Segredo compartilhado do modo remoto: header Bearer/X-Alldown-Token
+    """Segredo compartilhado do modo remoto: header Bearer/X-Ghreposync-Token
     ou cookie HttpOnly emitido por POST /api/auth. Comparação em tempo
     constante; sem token configurado, nada é autorizado."""
     expected = settings.remote_token()
@@ -179,6 +179,9 @@ def _remote_authorized(request: Request) -> bool:
     auth = request.headers.get("authorization", "")
     provided = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
     if not provided:
+        provided = request.headers.get("x-ghreposync-token", "").strip()
+    if not provided:
+        # Compatibilidade com instalações que já usavam o header antigo.
         provided = request.headers.get("x-alldown-token", "").strip()
     if not provided:
         provided = request.cookies.get(_REMOTE_COOKIE, "")
@@ -569,7 +572,7 @@ async def api_rollback(body: UpdateBody):
 
 @app.get("/api/health", response_model=HealthResponse)
 def api_health():
-    return {"ok": True, "service": "RepoRefresh"}
+    return {"ok": True, "service": "GithubRepo-sync", "version": __version__}
 
 
 @app.get("/api/log", response_model=LogResponse)
