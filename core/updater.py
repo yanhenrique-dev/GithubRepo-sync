@@ -96,12 +96,16 @@ def _target_in_base(base: Path, name: str) -> Path:
 # Lock por repo: updates/rollbacks concorrentes do mesmo `name` serializam.
 _guard = threading.Lock()
 _locks: dict[str, threading.RLock] = {}
+_LOCK_MAX = 256  # bound: mesmo racional de _state_locks
 
 
 def _lock_for(name: str) -> threading.RLock:
     with _guard:
         lk = _locks.get(name)
         if lk is None:
+            if len(_locks) >= _LOCK_MAX:
+                for old in list(_locks)[: len(_locks) - _LOCK_MAX + 1]:
+                    _locks.pop(old, None)
             lk = _locks[name] = threading.RLock()
         return lk
 
@@ -227,7 +231,7 @@ def download_zip(
                 break
         else:
             raise ValueError("Redirects demais")
-    except Exception:
+    except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise
     if total < 4 or not zipfile.is_zipfile(tmp):
@@ -374,14 +378,14 @@ def update_one(
 
             try:
                 _move_atomic(root, target)
-            except Exception:
+            except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 try:
                     if target.exists() or target.is_symlink():
                         _remove_path(target)
                     restore = backup or (str(old_swap) if old_swap else None)
                     if restore:
                         _move_atomic(Path(restore), target)
-                except Exception:
+                except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                     pass
                 raise
             try:
@@ -398,14 +402,14 @@ def update_one(
                     if isinstance(remote_sha, str) and remote_sha:
                         set_local_sha(state, name, remote_sha, zip_only=False)
                     save_state(base, state)
-            except Exception:
+            except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 try:
                     if target.exists() or target.is_symlink():
                         _remove_path(target)
                     restore = backup or (str(old_swap) if old_swap else None)
                     if restore:
                         _move_atomic(Path(restore), target)
-                except Exception:
+                except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                     pass
                 raise
             if old_swap is not None:
@@ -453,14 +457,14 @@ def replace_zip_file(
                 _move_atomic(target, old_swap)
         try:
             _move_atomic(src_zip, target)
-        except Exception:
+        except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
             try:
                 if target.exists() or target.is_symlink():
                     _remove_path(target)
                 restore = backup or (str(old_swap) if old_swap else None)
                 if restore:
                     _move_atomic(Path(restore), target)
-            except Exception:
+            except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 pass
             raise
         try:
@@ -477,14 +481,14 @@ def replace_zip_file(
                 if isinstance(remote_sha, str) and remote_sha:
                     set_local_sha(state, name, remote_sha, zip_only=True)
                 save_state(base, state)
-        except Exception:
+        except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
             try:
                 if target.exists() or target.is_symlink():
                     _remove_path(target)
                 restore = backup or (str(old_swap) if old_swap else None)
                 if restore:
                     _move_atomic(Path(restore), target)
-            except Exception:
+            except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 pass
             raise
         if old_swap is not None:
@@ -554,13 +558,13 @@ def _restore_backup(
         _move_atomic(target, old_target)
     try:
         _move_atomic(original, target)
-    except Exception:
+    except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
         try:
             if target.exists() or target.is_symlink():
                 _remove_path(target)
             if old_target is not None:
                 _move_atomic(old_target, target)
-        except Exception:
+        except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
             pass
         raise
     return str(original), str(target), old_target, candidates[:-1]
@@ -602,13 +606,13 @@ def rollback_one(base: Path, name: str, zip_only: bool | None = None) -> dict:
                 entry["rolled_back_at"] = _stamp()
                 state[name] = entry
                 save_state(base, state)
-        except Exception:
+        except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
             try:
                 if Path(path).exists() or Path(path).is_symlink():
                     _move_atomic(Path(path), Path(restored))
                 if old_target is not None:
                     _move_atomic(old_target, Path(path))
-            except Exception:
+            except (OSError, ValueError, httpx.HTTPError, zipfile.BadZipFile, RuntimeError):
                 pass
             raise
         try:

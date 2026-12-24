@@ -2,7 +2,7 @@
    RepoRefresh — COMPONENTES OPCIONAIS (fora do caminho crítico)
    Primitives não usados pela Biblioteca/Atividade/Preferências: textarea,
    select, checkbox, tooltip, drawer, dialog, menu (~7KB gzip).
-   Para usar, adicione <link rel="stylesheet" href="/static/components-optional.css?v=3">
+   Para usar, adicione <link rel="stylesheet" href="/static/components-optional.css?v=12">
    depois de components.css. Mantido para a biblioteca completa do STYLEGUIDE.
    ========================================================================== */
 

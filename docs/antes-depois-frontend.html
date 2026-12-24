@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepoRefresh — antes e depois da limpeza de frontend</title>
+<style>
+  :root {
+    --bg: #161616;
+    --bg-deep: #0f0f0f;
+    --layer-01: #242424;
+    --layer-02: #2e2e2e;
+    --layer-03: #3a3a3a;
+    --text: #fafafa;
+    --muted: #aeaeae;
+    --faint: #999999;
+    --accent: #7698fd;
+    --accent-strong: #3b5cf6;
+    --green: #6bd586;
+    --green-bg: #14361d;
+    --red: #f17471;
+    --red-bg: #461516;
+    --yellow: #f2cf76;
+    --border: rgba(255, 255, 255, .08);
+    --border-strong: rgba(255, 255, 255, .20);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 20px;
+    letter-spacing: -0.04px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1120px; margin-inline: auto; padding: 48px 32px 96px; }
+
+  .eyebrow { color: var(--faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 24px; line-height: 30px; font-weight: 610; letter-spacing: -0.4px; margin: 12px 0 8px; }
+  .lede { max-width: 68ch; color: var(--muted); margin: 0 0 24px; font-size: 13px; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 0 0 32px; }
+  .stat { background: var(--layer-01); border: 0; box-shadow: 0 0 0 .5px var(--border); border-radius: 8px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 22px; line-height: 26px; letter-spacing: -0.4px; font-weight: 610; }
+  .stat span { color: var(--muted); font-size: 11px; line-height: 14px; }
+
+  h2 { font-size: 15px; line-height: 20px; font-weight: 530; letter-spacing: -0.13px; margin: 40px 0 12px; padding-top: 24px; box-shadow: inset 0 .5px 0 0 var(--border); }
+  h2:first-of-type { box-shadow: none; padding-top: 0; }
+
+  /* ---------- comparação visual ---------- */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .compare { grid-template-columns: 1fr; } }
+
+  .frame { background: var(--bg-deep); border-radius: 10px; box-shadow: 0 0 0 .5px var(--border-strong), 0 16px 32px rgba(0,0,0,.45); overflow: hidden; display: flex; flex-direction: column; }
+  .frame-tag { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: .5px solid var(--border); font-size: 11px; color: var(--muted); }
+  .frame-tag b { color: var(--text); font-weight: 530; }
+  .dot { width: 8px; height: 8px; border-radius: 999px; background: var(--layer-03); display: inline-block; }
+  .dot:nth-child(1) { background: #f1484f; }
+  .dot:nth-child(2) { background: #f6c251; }
+  .dot:nth-child(3) { background: #49c970; }
+  .url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--faint); background: var(--layer-01); border-radius: 6px; padding: 3px 10px; text-align: center; }
+
+  .screen { flex: 1; display: flex; min-height: 340px; background: #161616; font-size: 11px; }
+
+  /* layout ANTES: sidebar documentada */
+  .mock-sidebar { width: 108px; flex: none; background: #161616; border-right: .5px solid var(--border); padding: 8px 6px; display: flex; flex-direction: column; gap: 2px; }
+  .mock-brand { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 4px; font-weight: 530; font-size: 9px; }
+  .mock-brand i { width: 11px; height: 11px; border-radius: 3px; background: #5c5c5c; display: inline-block; }
+  .mock-nav { display: flex; flex-direction: column; gap: 2px; }
+  .mock-nav span, .mock-nav b { display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 4px; border-radius: 4px; font-weight: 440; color: var(--muted); font-size: 9px; }
+  .mock-nav b { position: relative; background: rgba(255,255,255,.06); color: var(--text); font-weight: 530; }
+  .mock-nav b::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 2px; border-radius: 999px; background: var(--accent-strong); }
+  .mock-spacer { flex: 1; }
+  .mock-conn { display: flex; align-items: center; gap: 5px; background: #242424; border-radius: 8px; padding: 5px; font-size: 8px; color: var(--muted); }
+  .mock-conn i { width: 5px; height: 5px; border-radius: 999px; background: var(--yellow); flex: none; }
+  .mock-foot { color: var(--faint); font-size: 8px; padding: 6px 4px 4px; }
+
+  /* layout DEPOIS: topbar */
+  .mock-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .mock-topbar { flex: none; height: 34px; display: flex; align-items: center; gap: 5px; padding: 0 8px; background: #161616; border-bottom: .5px solid var(--border); }
+  .mock-topbar .mock-brand { padding: 0 2px; }
+  .mock-topnav { display: flex; gap: 2px; flex: 1; min-width: 0; overflow: hidden; }
+  .mock-topnav span, .mock-topnav b { font-size: 8px; padding: 3px 6px; border-radius: 4px; color: var(--muted); white-space: nowrap; font-weight: 530; }
+  .mock-topnav b { background: rgba(255,255,255,.06); color: var(--text); }
+  .mock-conn2 { display: flex; align-items: center; gap: 4px; background: #242424; border-radius: 6px; padding: 3px 6px; font-size: 8px; color: var(--muted); white-space: nowrap; }
+  .mock-conn2 i { width: 5px; height: 5px; border-radius: 999px; background: var(--green); }
+  .mock-cta { background: #3a3a3a; color: var(--text); border-radius: 6px; font-size: 8px; padding: 4px 8px; font-weight: 530; white-space: nowrap; }
+
+  /* conteúdo comum (ilustrativo) */
+  .mock-main { flex: 1; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .mock-h1 { font-size: 11px; font-weight: 530; margin: 0; }
+  .mock-desc { font-size: 8px; color: var(--muted); margin: 0; max-width: 46ch; }
+  .mock-steps { display: flex; gap: 10px; font-size: 8px; color: var(--faint); }
+  .mock-steps em { font-style: normal; font-family: var(--mono); color: var(--green); }
+  .mock-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .mock-card { background: #242424; border-radius: 8px; padding: 6px 8px; box-shadow: 0 0 0 .5px var(--border); }
+  .mock-card small { display: block; color: var(--muted); font-size: 7px; }
+  .mock-card b { font-size: 13px; letter-spacing: -0.3px; }
+  .mock-card.ok b { color: var(--green); }
+  .mock-card.warn b { color: var(--yellow); }
+  .mock-table { background: #242424; border-radius: 8px; box-shadow: 0 0 0 .5px var(--border); overflow: hidden; font-size: 8px; }
+  .mock-table div { display: grid; grid-template-columns: 1.6fr 1fr .8fr .8fr .7fr; gap: 4px; padding: 6px 8px; border-bottom: .5px solid var(--border); align-items: center; }
+  .mock-table div:last-child { border-bottom: 0; }
+  .mock-table .th { color: var(--faint); font-size: 7px; text-transform: uppercase; letter-spacing: .05em; }
+  .mock-table .pill { justify-self: start; background: var(--green-bg); color: var(--green); border-radius: 2px; padding: 1px 5px; font-size: 7px; }
+  .mock-table .pill.warn { background: #4b4025; color: var(--yellow); }
+  .mock-table code { font-family: var(--mono); color: var(--muted); }
+
+  .frame-note { padding: 10px 12px; border-top: .5px solid var(--border); font-size: 11px; color: var(--muted); }
+  .frame-note b { color: var(--text); font-weight: 530; }
+  .frame-note ul { margin: 6px 0 0; padding-left: 16px; }
+  .frame-note li { margin: 2px 0; }
+  .x { color: var(--red); font-family: var(--mono); }
+  .ok { color: var(--green); font-family: var(--mono); }
+
+  .caption { color: var(--faint); font-size: 11px; margin: 10px 2px 0; }
+
+  /* ---------- tabela de mudanças ---------- */
+  table.diff { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.diff th, table.diff td { text-align: left; padding: 8px 10px; box-shadow: inset 0 -.5px 0 0 var(--border); vertical-align: top; }
+  table.diff th { color: var(--faint); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; font-weight: 530; }
+  table.diff code { font-family: var(--mono); font-size: 11px; color: #c3d4fd; }
+  table.diff td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+  /* ---------- verificação ---------- */
+  .verify { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 900px) { .verify { grid-template-columns: 1fr; } }
+  .verify pre { margin: 0; background: var(--layer-01); border-radius: 8px; box-shadow: inset 0 0 0 .5px var(--border); padding: 12px 14px; font-family: var(--mono); font-size: 11px; line-height: 18px; color: var(--muted); overflow-x: auto; }
+  .verify pre em { color: var(--green); font-style: normal; }
+
+  footer { margin-top: 48px; padding-top: 16px; box-shadow: inset 0 .5px 0 0 var(--border); color: var(--faint); font-size: 11px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow"><span>RepoRefresh · antes e depois</span><span>2026-11-03 · working tree, sem commit</span></div>
+  <h1>Limpeza de frontend: antes e depois</h1>
+  <p class="lede">O app renderiza igual nos dois estados: tudo que saiu era código morto (CSS sem elemento correspondente, elemento oculto para sempre, lookup de id inexistente) ou documentação descrevendo um layout de 2026-09-27 que não existe mais. O ganho real: menos bytes, cache imutável correto (<code>?v=10</code>) e documentação que volta a coincidir com o código. O “antes” visual abaixo é o layout que o STYLEGUIDE descrevia; o CSS removido nunca chegou a pintar na tela.</p>
+
+  <div class="stats">
+    <div class="stat"><b>−64</b><span>linhas de CSS morto (sidebar, scrim, menu mobile)</span></div>
+    <div class="stat"><b>−2</b><span>elementos mortos (#view-title no HTML, loader-v2 no CSS)</span></div>
+    <div class="stat"><b>?v=10</b><span>assets imutáveis com versão nova; ?v=9 ficaria preso em cache por 1 ano</span></div>
+    <div class="stat"><b>152</b><span>testes passando após a mudança (40 JS + 112 pytest)</span></div>
+  </div>
+
+  <h2>O que muda na tela</h2>
+  <div class="compare">
+
+    <!-- ============ ANTES ============ -->
+    <figure class="frame" style="margin:0">
+      <div class="frame-tag"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:8000 · antes (diagrama do STYLEGUIDE, set/2026)</span></div>
+      <div class="screen" role="img" aria-label="Layout antigo documentado: sidebar fixa de 232px à esquerda com navegação e badge de API no rodapé">
+        <aside class="mock-sidebar">
+          <div class="mock-brand"><i></i>RepoRefresh</div>
+          <nav class="mock-nav">
+            <b>Biblioteca</b>
+            <span>Adicionar pasta</span>
+            <span>Atividade</span>
+            <span>Preferências</span>
+            <span>Aparência</span>
+          </nav>
+          <div class="mock-spacer"></div>
+          <div class="mock-conn"><i></i><span>GitHub API<br>4711/5000 requests</span></div>
+          <div class="mock-foot">127.0.0.1 · local</div>
+        </aside>
+        <div class="mock-main">
+          <div><h3 class="mock-h1">Biblioteca</h3><p class="mock-desc">Escolha uma pasta, confirme cada repositório e troque o conteúdo verificado.</p></div>
+          <div class="mock-steps"><span><em>01</em> Localizar</span><span><em>02</em> Comparar</span><span><em>03</em> Trocar</span></div>
+          <div class="mock-cards">
+            <div class="mock-card"><small>Itens</small><b>12</b></div>
+            <div class="mock-card ok"><small>Em dia</small><b>8</b></div>
+            <div class="mock-card warn"><small>Atualizar</small><b>3</b></div>
+            <div class="mock-card"><small>Revisão</small><b>1</b></div>
+          </div>
+          <div class="mock-table">
+            <div class="th"><span>Repositório</span><span>Branch</span><span>Local</span><span>Remoto</span><span>Estado</span></div>
+            <div><span>core/api</span><span><code>main</code></span><span><code>a1b2c3d</code></span><span><code>a1b2c3d</code></span><span class="pill">Em dia</span></div>
+            <div><span>web/console</span><span><code>main</code></span><span><code>e4f5a6b</code></span><span><code>9c8d7e6</code></span><span class="pill warn">Atualizar</span></div>
+          </div>
+        </div>
+      </div>
+      <figcaption class="frame-note">
+        <b>Antes · layout documentado, nunca renderizado</b>
+        <ul>
+          <li><span class="x">×</span> <code>.sidebar</code> fixa à esquerda (232px no token <code>--v2-sidebar-width</code>)</li>
+          <li><span class="x">×</span> <code>.mobile-scrim</code> + <code>.topbar__menu</code>: overlay off-canvas inexistente no markup</li>
+          <li><span class="x">×</span> <code>.log-panel</code>, <code>.theme-switch</code>, <code>.nav-group-label</code>: sem elemento correspondente</li>
+          <li><span class="x">×</span> <code>&lt;strong id="view-title" hidden&gt;</code> na topbar: oculto para sempre, sem CSS</li>
+        </ul>
+      </figcaption>
+    </figure>
+
+    <!-- ============ DEPOIS ============ -->
+    <figure class="frame" style="margin:0">
+      <div class="frame-tag"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">localhost:8000 · depois (static/index.html atual)</span></div>
+      <div class="screen" role="img" aria-label="Layout atual: topbar única de 48px com marca, navegação inline, badge de API e botão Checar; conteúdo abaixo">
+        <div class="mock-col">
+          <div class="mock-topbar">
+            <div class="mock-brand"><i></i>RepoRefresh</div>
+            <nav class="mock-topnav">
+              <b>Biblioteca</b><span>Adicionar pasta</span><span>Atividade</span><span>Preferências</span><span>Aparência</span>
+            </nav>
+            <span class="mock-conn2"><i></i>GitHub API</span>
+            <span class="mock-cta">Checar</span>
+          </div>
+          <div class="mock-main">
+            <div><h3 class="mock-h1">Biblioteca</h3><p class="mock-desc">Escolha uma pasta, confirme cada repositório e troque o conteúdo verificado.</p></div>
+            <div class="mock-steps"><span><em>01</em> Localizar</span><span><em>02</em> Comparar</span><span><em>03</em> Trocar</span></div>
+            <div class="mock-cards">
+              <div class="mock-card"><small>Itens</small><b>12</b></div>
+              <div class="mock-card ok"><small>Em dia</small><b>8</b></div>
+              <div class="mock-card warn"><small>Atualizar</small><b>3</b></div>
+              <div class="mock-card"><small>Revisão</small><b>1</b></div>
+            </div>
+            <div class="mock-table">
+              <div class="th"><span>Repositório</span><span>Branch</span><span>Local</span><span>Remoto</span><span>Estado</span></div>
+              <div><span>core/api</span><span><code>main</code></span><span><code>a1b2c3d</code></span><span><code>a1b2c3d</code></span><span class="pill">Em dia</span></div>
+              <div><span>web/console</span><span><code>main</code></span><span><code>e4f5a6b</code></span><span><code>9c8d7e6</code></span><span class="pill warn">Atualizar</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption class="frame-note">
+        <b>Depois · markup atual, sem perdas</b>
+        <ul>
+          <li><span class="ok">✓</span> Navegação inline na topbar (<code>.breadcrumbs .nav-item</code>, <code>aria-current="page"</code>)</li>
+          <li><span class="ok">✓</span> Badge da API é botão na topbar: <code>GitHub conectado · 4711/5000</code></li>
+          <li><span class="ok">✓</span> <code>view-title</code> e stubs de teste removidos; código e docs dizem a mesma coisa</li>
+          <li><span class="ok">✓</span> Visual idêntico ao estado anterior em uso real</li>
+        </ul>
+      </figcaption>
+    </figure>
+  </div>
+  <p class="caption">Conteúdo das telas ilustrativo. Antes representa o layout descrito no STYLEGUIDE/ANALISE de set/2026; o CSS removido já não tinha elementos correspondentes no HTML, ou seja, o “antes” pintado nunca existiu no app atual.</p>
+
+  <h2>Tabela de mudanças</h2>
+  <table class="diff">
+    <thead><tr><th>Arquivo</th><th>Antes</th><th>Depois</th><th>Motivo</th></tr></thead>
+    <tbody>
+      <tr><td>static/shell.css</td><td><code>.sidebar</code>, <code>.mobile-scrim</code>, <code>.topbar__menu</code>, <code>.theme-switch</code>, <code>.log-panel</code>, <code>.nav-group-label</code>, <code>.sidebar__*</code></td><td>removidos (~64 linhas)</td><td>sem elemento correspondente desde a navegação na topbar</td></tr>
+      <tr><td>static/index.html</td><td><code>&lt;strong id="view-title" hidden&gt;</code></td><td>removido</td><td>oculto para sempre; nenhum JS ou CSS o revelava</td></tr>
+      <tr><td>static/app.js</td><td><code>dom.viewTitle</code>, <code>VIEW_TITLES</code>, linha em <code>setView()</code></td><td>removidos</td><td>escreviam num elemento inexistente</td></tr>
+      <tr><td>static/app.js</td><td><code>dom.themeLabel = $("theme-label")</code></td><td>removido</td><td>id inexistente; protegido por <code>if</code>, mas era ruído</td></tr>
+      <tr><td>static/components.css</td><td><code>[data-component="loader-v2"]</code> + <code>@keyframes v2-spin</code></td><td>removidos</td><td>nunca usados em HTML ou JS</td></tr>
+      <tr><td>static/tokens.css</td><td><code>--v2-sidebar-width: 232px</code></td><td>removido</td><td>token definido e jamais consumido</td></tr>
+      <tr><td>tests/js/load-app.mjs</td><td>stubs <code>.mobile-scrim</code> e <code>.topbar__menu</code></td><td>removidos</td><td><code>querySelector</code> sem correspondente no app</td></tr>
+      <tr><td>docs/ANALISE-FRONTEND.md</td><td>apresentado como análise atual</td><td>banner “obsoleto” no topo; histórico preservado</td><td>descrevia sidebar/drawer inexistentes; achados A1–A6 e M1–M13 já corrigidos no código</td></tr>
+      <tr><td>STYLEGUIDE.md</td><td>diagrama com sidebar; “rail 72px &lt;1024px”; “off-canvas &lt;768px”; <code>?v=9</code></td><td>diagrama da topbar; breakpoints reais (1024px esconde contadores, 768px trilho de ícones); <code>?v=10</code></td><td>documentação volta a coincidir com o código</td></tr>
+      <tr><td>README.md</td><td>badge da API “na sidebar”</td><td>“na topbar”: <code>GitHub conectado · n/m requests</code></td><td>texto real do botão (<code>token-title</code>/<code>token-detail</code>)</td></tr>
+      <tr><td>assets</td><td><code>?v=9</code> + <code>Cache-Control: immutable</code></td><td><code>?v=10</code></td><td>immutable por 1 ano exigiria bump a cada mudança</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Verificação após a mudança</h2>
+  <div class="verify">
+    <pre>node --check static/app.js &amp;&amp; node --check static/theme.js
+<em>OK</em></pre>
+    <pre>node --test 'tests/js/*.test.mjs'
+<em>pass 40 · fail 0</em></pre>
+    <pre>.venv/bin/python -m pytest tests/test_contract.py \
+  tests/test_regressions.py tests/test_settings.py tests/test_hardening.py
+<em>112 passed</em></pre>
+    <pre>curl -s -D- localhost:8123/static/app.js?v=10
+<em>HTTP 200 · content-encoding: gzip (17.218 B)
+immutable · max-age=31536000</em></pre>
+  </div>
+
+  <footer>
+    <span>Gerado em 2026-11-03 a partir do working tree de <code>AllDown</code> (alterações ainda não commitadas). <code>static/tray-red.png</code> já estava modificado antes desta sessão e não foi tocado.</span>
+    <span>Fonte dos “depois”: <code>static/index.html</code>, <code>static/app.js</code>, <code>static/shell.css</code>, <code>static/tokens.css</code></span>
+    <span>Atualização posterior no mesmo dia: a triagem saiu da tabela para a seção “Para revisar” acima da coleção (fila com um item por linha; a tabela agora só lista itens auditados). Assets em <code>?v=11</code>.</span>
+  </footer>
+
+</div>
+</body>
+</html>

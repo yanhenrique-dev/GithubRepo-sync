@@ -39,8 +39,10 @@ def _parse_port() -> int:
         raw = sys.argv[1]
     else:
         raw = os.getenv("REPOREFRESH_PORT", os.getenv("ALLDOWN_PORT"))
+    from core import settings
+
     if raw is None:
-        return 8000
+        return settings.reporefresh_port()
     try:
         port = int(raw)
     except (TypeError, ValueError):

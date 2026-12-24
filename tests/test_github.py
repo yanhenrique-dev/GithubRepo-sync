@@ -14,12 +14,16 @@ class _FakeClient:
     def __init__(self, handler):
         self._handler = handler
         self.calls: list[str] = []
+        self.is_closed = False
 
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, *exc):
         return False
+
+    async def aclose(self):
+        self.is_closed = True
 
     async def get(self, url, **kwargs):
         self.calls.append(url)
@@ -28,6 +32,7 @@ class _FakeClient:
 
 def _install_fake(monkeypatch, handler):
     clients: list[_FakeClient] = []
+    gh._clients.clear()
 
     def factory(*a, **k):
         c = _FakeClient(handler)
@@ -75,7 +80,7 @@ def test_fetch_remote_ok_and_cache_ttl(monkeypatch):
     monkeypatch.setattr(gh.time, "time", lambda: real_now + gh.TTL + 1)
     out3 = _run(gh.fetch_remote("o", "r", "main"))
     assert out3 == out1
-    assert len(clients) == 2
+    assert len(clients) == 1  # client compartilhado: reusado entre chamadas
 
 
 def test_fetch_remote_404(monkeypatch):

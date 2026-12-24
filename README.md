@@ -43,7 +43,12 @@ pip install -r requirements.txt pytest
 
 # 3. Token (opcional, mas recomendado: 60 → 5000 checks/hora)
 cp .env.example .env
-# edite o .env e ponha um token só-leitura de github.com/settings/tokens
+# Crie um token só-leitura em https://github.com/settings/tokens/new
+# (fine-grained: permissão "Contents: Read-only" em public repositories —
+#  ou um classic token sem nenhum escopo, que já é só-leitura para conteúdo público)
+# Docs: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens
+# O token fica somente nesta máquina, no .env local. Ele nunca é enviado a terceiros,
+# só para api.github.com nas suas próprias checagens.
 
 # 4. Rode (terminal)
 uvicorn app:app --port 8000
@@ -60,10 +65,10 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 
 ## Atalhos da interface
 
-- **Filtros** — Todos · Mapeados · Sem dono · Desatualizados · Atualizados · Erros + busca por nome
+- **Filtros** — Todos · Atualizar · Em dia + busca por nome; o que precisa de ação (sem vínculo ou com erro) fica na fila **Para revisar**, acima da coleção
 - **Auto** — com ligado, escanear já emenda no check
 - **Modo Pastas / Só-ZIP** — atualiza a pasta extraída ou troca só o `.zip`
-- **Badge da API** — na sidebar: `TOKEN OK · 4711/5000`, `SEM TOKEN · 60/H` ou `TOKEN INVÁLIDO`
+- **Badge da API** — na topbar: `GitHub conectado · 4711/5000 requests`, `Modo sem token · 60/H` ou `Token inválido`
 
 ## API
 
@@ -96,6 +101,10 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 │                     #   components-optional.css (fora do crítico), shell.css,
 │                     #   app.js, theme.js, contract/openapi.json
 ├── tests/js/         # testes do frontend (node --test, sem build)
+├── docs/             # CONTRACT.md (fronteira) e demais documentos
+├── tray.py           # tray app opcional (ícone na bandeja)
+├── reporefresh.sh    # atalho para rodar o app
+├── STYLEGUIDE.md     # sistema de design OpenCode Console replicado
 ├── pyproject.toml    # lint e pytest
 └── requirements.txt
 ```
@@ -109,11 +118,17 @@ Por pasta escaneada, o mapeamento fica em `<pasta>/repos.json` e o estado em `<p
 Execute estes comandos antes de abrir pull request:
 
 ```bash
-.venv/bin/python -m pytest tests/ -q          # 169 testes (backend + contrato)
-node --test tests/js/*.test.mjs                # 38 testes do frontend
+.venv/bin/python -m pytest tests/ -q          # 173 testes (backend + contrato)
+node --test tests/js/*.test.mjs                # 40 testes do frontend
 node --check static/app.js
 uvx --from ruff==0.16.8 ruff check app.py core tray.py tests/
 uvx --from pyright==1.1.414 pyright --pythonpath .venv/bin/python app.py core tray.py
+```
+
+Cobertura medida com `pytest-cov` (baseline atual: ~83% em `core/` + `app.py`):
+
+```bash
+.venv/bin/python -m pytest tests/ -q --cov=core --cov=app --cov-report=term-missing
 ```
 
 ## Contrato da API

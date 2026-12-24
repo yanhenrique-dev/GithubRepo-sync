@@ -7,17 +7,20 @@ const $ = (id) => document.getElementById(id);
 
 const dom = {
   root: document.documentElement,
-  sidebar: $("sidebar"),
-  scrim: document.querySelector(".mobile-scrim"),
   pageThumb: $("page-thumb"),
   main: $("conteudo"),
   repoList: $("repo-list"),
+  reviewList: $("review-list"),
+  reviewSection: $("review-section"),
+  reviewCount: $("review-count"),
   libraryView: $("library-view"),
   activityView: $("activity-view"),
   settingsView: $("settings-view"),
   pathInput: $("in-path"),
   pathError: $("path-error"),
   pathCaption: $("path-caption"),
+  lastCheck: $("last-check"),
+  backupOff: $("backup-off"),
   search: $("in-search"),
   count: $("count"),
   status: $("status"),
@@ -30,10 +33,9 @@ const dom = {
   tokenTitle: $("token-title"),
   tokenDetail: $("token-detail"),
   syncDot: $("sync-dot"),
+  syncState: $("sync-state"),
   syncLabel: $("sync-label"),
-  viewTitle: $("view-title"),
   themeColor: $("theme-color"),
-  themeLabel: $("theme-label"),
   themeIcon: document.querySelector('[data-action="toggle-theme"] use'),
   toastRegion: $("toast-region"),
   btnScan: $("btn-scan"),
@@ -64,6 +66,7 @@ const state = {
   lastScanFailed: false,
   confirmRollback: null,
   confirmUpdate: null,
+  mapOpen: new Set(),
   shortcuts: true,
   theme: "dark",
   pathTimer: null,
@@ -74,12 +77,9 @@ const FILTER_INFO = {
   all: { test: () => true },
   behind: { test: (row) => row.behind === true },
   ready: { test: (row) => row.behind === false },
-  unmapped: { test: (row) => !row.mapped },
-  error: { test: (row) => Boolean(row.error) },
 };
 
 const VIEWS = ["library", "activity", "settings"];
-const VIEW_TITLES = { library: "Biblioteca", activity: "Atividade", settings: "Preferências" };
 const THEME_COLORS = { dark: "#161616", light: "#fafafa" };
 const REDUCED_MOTION =
   typeof window.matchMedia === "function"
@@ -96,7 +96,7 @@ const TOAST_HOVER_LIFETIME_MS = 2000;
 const LOG_POLL_MS = 8000;
 const MAX_TOASTS = 4;
 
-if (!dom.repoList || !dom.pathInput || !dom.status || !dom.pathError || !dom.themeColor || !dom.liveStatus) {
+if (!dom.repoList || !dom.reviewList || !dom.reviewSection || !dom.pathInput || !dom.status || !dom.pathError || !dom.themeColor || !dom.liveStatus) {
   throw new Error("RepoRefresh: interface não carregada");
 }
 
@@ -150,6 +150,52 @@ function looksLikePath(value) {
   return value.length > 1 && (value.startsWith("/") || value.startsWith("~"));
 }
 
+/* Aceita "dono/repo" (com ou sem .git) e devolve URL canônica do GitHub.
+   Qualquer outra coisa volta como veio — a validação de verdade é do servidor. */
+function normalizeGitHubRef(value) {
+  const v = String(value || "").trim();
+  const short = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(v);
+  if (short) return `https://github.com/${short[1]}/${short[2]}`;
+  return v;
+}
+
+function isGitHubRepoUrl(value) {
+  return /^https?:\/\/(www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/i.test(value);
+}
+
+/* Frescor do último check, derivado do last_check persistido pelo servidor
+   (/api/scan devolve) ou marcado localmente ao fim de um /api/check. */
+function latestCheckMs() {
+  let max = 0;
+  for (const row of state.rows) {
+    const t = Date.parse(row.last_check || "");
+    if (!Number.isNaN(t) && t > max) max = t;
+  }
+  return max;
+}
+
+function relativeChecked(ms) {
+  const sec = Math.floor((Date.now() - ms) / 1000);
+  if (sec < 45) return "checado agora mesmo";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `checado há ${min} min`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `checado há ${hours} h`;
+  return `checado há ${Math.floor(hours / 24)} d`;
+}
+
+function renderLastCheck() {
+  if (!dom.lastCheck) return;
+  const max = latestCheckMs();
+  if (!max) {
+    dom.lastCheck.textContent = "nunca checado";
+    dom.lastCheck.removeAttribute("title");
+    return;
+  }
+  dom.lastCheck.textContent = relativeChecked(max);
+  dom.lastCheck.title = `Última consulta ao GitHub: ${new Date(max).toLocaleString("pt-BR")}`;
+}
+
 /* ------------------------------------------------------- estado de uma row */
 function statusInfo(row) {
   if (row.error) return { tone: "danger", label: "Erro", detail: "Revisar atividade" };
@@ -193,8 +239,6 @@ function countRows() {
   $("c-all").textContent = String(counts.all);
   $("c-behind").textContent = String(counts.behind);
   $("c-ok").textContent = String(counts.ready);
-  $("c-unmapped").textContent = String(counts.unmapped);
-  $("c-error").textContent = String(counts.error);
   $("sum-total").textContent = String(counts.all);
   $("sum-ready").textContent = String(counts.ready);
   $("sum-behind").textContent = String(counts.behind);
@@ -202,13 +246,26 @@ function countRows() {
   return counts;
 }
 
-function visibleRows() {
+/* Fila de revisão = sem vínculo OU com erro (os dois pedem ação). Busca vale
+   para as duas zonas; o filtro segmented só filtra a tabela. */
+function isAttentionRow(row) {
+  return !row.mapped || Boolean(row.error);
+}
+
+function matchQuery(row) {
   const query = state.query.trim().toLowerCase();
+  if (!query) return true;
+  const haystack = `${row.name || ""} ${row.owner || ""} ${row.repo || ""} ${row.github_url || ""}`.toLowerCase();
+  return haystack.includes(query);
+}
+
+function visibleRows() {
   const test = FILTER_INFO[state.filter]?.test ?? FILTER_INFO.all.test;
-  return state.rows.filter((row) => {
-    const haystack = `${row.name || ""} ${row.owner || ""} ${row.repo || ""} ${row.github_url || ""}`.toLowerCase();
-    return test(row) && (!query || haystack.includes(query));
-  });
+  return state.rows.filter((row) => !isAttentionRow(row) && test(row) && matchQuery(row));
+}
+
+function queueRows() {
+  return state.rows.filter((row) => isAttentionRow(row) && matchQuery(row));
 }
 
 /* ------------------------------------------------------------------ render */
@@ -218,7 +275,7 @@ function renderIdentityCell(row, rowIndex) {
     ? `<span class="repo-note" data-tone="danger">${icon("alert", "small")} ${esc(row.error)}</span>`
     : row.mapped
       ? row.remote_message
-        ? `<span class="repo-note">${icon("cloud", "small")} ${esc(row.remote_message)}</span>`
+        ? `<span class="repo-note" title="${esc(row.remote_message)}">${icon("cloud", "small")} ${esc(row.remote_message)}</span>`
         : ""
       : row.suggested_repo
         ? `<span class="repo-note">${icon("spark", "small")} ${esc(row.suggested_repo)}</span>`
@@ -235,7 +292,9 @@ function renderIdentityCell(row, rowIndex) {
     </div>`;
 }
 
-function renderMapForm(row, index) {
+/* Formulário de vínculo, compartilhado pela fila de revisão. Sem o <tr>:
+   o `<form>` vive dentro de .review-item__form. */
+function mapFormInner(row, index) {
   const suggestions =
     row.suggestions && row.suggestions.length
       ? `<div class="map-suggestions">${row.suggestions
@@ -252,40 +311,26 @@ function renderMapForm(row, index) {
     row.tried && row.tried.length
       ? `<span class="repo-note">${icon("search", "small")} ${esc(row.tried.join(" · "))}</span>`
       : "";
-  return `<tr class="map-row" data-map-index="${index}"><td colspan="7">
-      <form class="map-form" data-map-form="${index}">
-        <label class="text-input-v2" data-component="text-input-v2" for="url-${index}">
-          <span data-slot="text-input-v2-value">
-            <input id="url-${index}" data-url-input="${index}" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/dono/repo…" aria-label="URL do GitHub para ${esc(row.name)}" data-slot="text-input-v2-input">
-          </span>
-        </label>
-        <button class="button-v2" data-component="button-v2" data-variant="contrast" data-size="normal" type="submit" data-action="save-map" data-index="${index}" data-icon>
-          ${icon("check")}<span>Salvar</span>
-        </button>
-        <button class="button-v2" data-component="button-v2" data-variant="neutral" data-size="normal" type="button" data-action="suggest" data-index="${index}" data-icon>
-          ${icon("spark")}<span>Sugerir</span>
-        </button>
-      </form>
-      ${tried ? `<div class="map-suggestions">${tried}</div>` : ""}
-      ${suggestions}
-    </td></tr>`;
+  return `<form class="map-form" data-map-form="${index}">
+    <label class="text-input-v2" data-component="text-input-v2" for="url-${index}">
+      <span data-slot="text-input-v2-value">
+        <input id="url-${index}" data-url-input="${index}" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="dono/repo ou URL do GitHub…" aria-label="URL do GitHub para ${esc(row.name)}" data-slot="text-input-v2-input">
+      </span>
+    </label>
+    <button class="button-v2" data-component="button-v2" data-variant="contrast" data-size="normal" type="submit" data-action="save-map" data-index="${index}" data-icon>
+      ${icon("check")}<span>Salvar</span>
+    </button>
+    <button class="button-v2" data-component="button-v2" data-variant="neutral" data-size="normal" type="button" data-action="suggest" data-index="${index}" data-icon>
+      ${icon("spark")}<span>Sugerir</span>
+    </button>
+  </form>
+  ${tried ? `<div class="map-suggestions">${tried}</div>` : ""}
+  ${suggestions}`;
 }
 
 function renderRow(row, index) {
   const status = statusInfo(row);
   const branch = row.branch || "main";
-
-  if (!row.mapped) {
-    return `<tr data-row-index="${index}"${row.busy ? ' data-busy="true"' : ""}>
-        <td>${renderIdentityCell(row, index)}</td>
-        <td><span data-component="tag">—</span></td>
-        <td>${esc(artifactLabel(row))}</td>
-        <td><code>—</code></td>
-        <td><code>—</code></td>
-        <td>${statusTag(status)}</td>
-        <td data-align="end"></td>
-      </tr>${renderMapForm(row, index)}`;
-  }
 
   const updating = state.confirmUpdate === row.name;
   const reverting = state.confirmRollback === row.name;
@@ -303,10 +348,10 @@ function renderRow(row, index) {
       ? '<p class="rollback-hint">Reverter troca o estado atual pelo backup. Clique de novo para confirmar.</p>'
       : "";
 
-  return `<tr data-row-index="${index}"${row.busy ? ' data-busy="true"' : ""}>
+  return `<tr tabindex="0" data-row-index="${index}"${row.busy ? ' data-busy="true"' : ""}>
       <td>${renderIdentityCell(row, index)}</td>
       <td>${row.auto ? `<span data-component="tag">${esc(branch)}</span>` : `<span data-component="tag" title="Branch fixada no mapeamento" data-high-contrast>${esc(branch)}</span>`}</td>
-      <td>${esc(artifactLabel(row))}</td>
+      <td><code>${esc(artifactLabel(row))}</code></td>
       <td><code>${esc(shortSha(row.local_sha))}</code></td>
       <td><code>${esc(shortSha(row.remote_sha))}</code></td>
       <td>${statusTag(status)}</td>
@@ -329,7 +374,7 @@ function renderLoading() {
 function renderEmpty() {
   let body;
   if (!state.base) {
-    body = `<div data-component="empty-state">
+    body = `<div data-component="empty-state" data-tone="info">
         <span data-slot="empty-state-icon">${icon("folder", "large")}</span>
         <p data-slot="empty-state-title">Escolha uma pasta para começar</p>
         <p data-slot="empty-state-body">O RepoRefresh procura pastas e ZIPs, detecta o repositório e mostra tudo aqui.</p>
@@ -338,7 +383,7 @@ function renderEmpty() {
         </div>
       </div>`;
   } else if (!state.rows.length) {
-    body = `<div data-component="empty-state">
+    body = `<div data-component="empty-state" data-tone="danger">
         <span data-slot="empty-state-icon">${icon("scan", "large")}</span>
         <p data-slot="empty-state-title">Nenhum repositório encontrado</p>
         <p data-slot="empty-state-body">Confira o caminho escolhido. A pasta pode estar vazia ou sem permissão de leitura.</p>
@@ -347,7 +392,7 @@ function renderEmpty() {
         </div>
       </div>`;
   } else {
-    body = `<div data-component="empty-state">
+    body = `<div data-component="empty-state" data-tone="info">
         <span data-slot="empty-state-icon">${icon("search", "large")}</span>
         <p data-slot="empty-state-title">Nenhum item neste filtro</p>
         <p data-slot="empty-state-body">Ajuste a busca ou escolha outro grupo para continuar.</p>
@@ -359,17 +404,84 @@ function renderEmpty() {
   return `<tr class="empty-row"><td colspan="7">${body}</td></tr>`;
 }
 
+/* Fila de revisão: um item por linha, assunto único = "isto pede ação sua".
+   O formulário de vínculo só existe quando expandido (Mapear) — o accordion
+   inline mantém o contexto e evita um <tr colspan=7> furando o grid da tabela. */
+function renderReviewItem(row, index) {
+  const isError = Boolean(row.error);
+  const open = state.mapOpen.has(row.name);
+
+  let hint;
+  let hintIcon = "search";
+  let hintTone = "";
+  if (isError) {
+    hint = row.error;
+    hintIcon = "alert";
+    hintTone = ' data-tone="danger"';
+  } else if (Array.isArray(row.tried) && row.tried.length) {
+    hint = `Tentativas: ${row.tried.join(" · ")}`;
+  } else if (row.suggested_repo) {
+    hint = `Sugestão automática: ${row.suggested_repo}`;
+    hintIcon = "spark";
+  } else {
+    hint = "Não foi possível detectar o repositório remoto.";
+  }
+
+  const tag = isError
+    ? '<span data-component="tag" data-variant="danger">Erro</span>'
+    : '<span data-component="tag">Sem dono</span>';
+
+  const actions = isError
+    ? `<button class="button-v2" data-component="button-v2" data-variant="neutral" data-size="small" type="button" data-action="check-row" data-index="${index}" data-icon>${icon("refresh", "small")}<span>Checar de novo</span></button>`
+    : `<button class="button-v2" data-component="button-v2" data-variant="${open ? "neutral" : "contrast"}" data-size="small" type="button" data-action="toggle-map" data-index="${index}" aria-expanded="${open ? "true" : "false"}" aria-controls="map-item-${index}" data-icon>${icon("chevron-down", "small")}<span>${open ? "Fechar" : "Mapear"}</span></button>`;
+
+  const form = !isError && open
+    ? `<div class="review-item__form" id="map-item-${index}">${mapFormInner(row, index)}</div>`
+    : "";
+
+  return `<div class="review-item" data-row-index="${index}"${row.busy ? ' data-busy="true"' : ""}>
+    <span data-component="avatar-v2" data-size="normal" data-tone="gray">${esc(initials(row))}</span>
+    <div class="review-item__body">
+      <div class="review-item__line">
+        <span class="review-item__name" title="${esc(row.name)}">${esc(row.name)}</span>
+        <code class="review-item__artifact">${esc(artifactLabel(row))}</code>
+        ${tag}
+      </div>
+      <span class="review-item__hint"${hintTone}>${icon(hintIcon, "small")}${esc(hint)}</span>
+    </div>
+    <div class="review-item__actions">${actions}</div>
+    ${form}
+  </div>`;
+}
+
+/* Tabela sem linhas auditáveis, fila com itens: aponta para cima em vez de
+   mostrar um empty-state gigante redundante. */
+function renderQueueNote() {
+  return `<tr class="quiet-row"><td colspan="7">Todos os itens detectados estão na fila "Para revisar" acima.</td></tr>`;
+}
+
+/* As duas zonas (tabela e fila de revisão) podem conter o alvo de um foco ou
+   um input de mapeamento: as buscas olham as duas. */
+const zoneSources = () => [dom.repoList, dom.reviewList].filter(Boolean);
+
 function focusedRepoAction() {
   const active = document.activeElement;
-  if (!active || !dom.repoList.contains(active)) return null;
+  if (!active) return null;
+  if (!zoneSources().some((source) => source.contains(active))) return null;
   if (active.dataset.action == null || active.dataset.index == null) return null;
   return { action: active.dataset.action, index: active.dataset.index };
 }
 
 function restoreRepoFocus(focus) {
   if (!focus) return;
-  const target = dom.repoList.querySelector(`[data-action="${focus.action}"][data-index="${focus.index}"]`);
-  if (target) target.focus({ preventScroll: true });
+  const selector = `[data-action="${focus.action}"][data-index="${focus.index}"]`;
+  for (const source of zoneSources()) {
+    const target = source.querySelector(selector);
+    if (target) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+  }
 }
 
 /**
@@ -386,33 +498,41 @@ function restoreRepoFocus(focus) {
 function captureUrlDrafts() {
   const drafts = new Map();
   let focused = null;
-  dom.repoList.querySelectorAll("[data-url-input]").forEach((input) => {
-    const row = state.rows[Number(input.dataset.urlInput)];
-    if (!row) return;
-    if (input.value) drafts.set(row.name, input.value);
-    if (input === document.activeElement) {
-      focused = {
-        index: Number(input.dataset.urlInput),
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
-    }
-  });
+  for (const source of zoneSources()) {
+    source.querySelectorAll("[data-url-input]").forEach((input) => {
+      const row = state.rows[Number(input.dataset.urlInput)];
+      if (!row) return;
+      if (input.value) drafts.set(row.name, input.value);
+      if (input === document.activeElement) {
+        focused = {
+          index: Number(input.dataset.urlInput),
+          start: input.selectionStart,
+          end: input.selectionEnd,
+        };
+      }
+    });
+  }
   return { drafts, focused };
 }
 
 function restoreUrlDrafts(saved) {
   if (!saved) return;
   if (saved.drafts.size) {
-    dom.repoList.querySelectorAll("[data-url-input]").forEach((input) => {
-      const row = state.rows[Number(input.dataset.urlInput)];
-      if (!row) return;
-      const draft = saved.drafts.get(row.name);
-      if (draft !== undefined) input.value = draft;
-    });
+    for (const source of zoneSources()) {
+      source.querySelectorAll("[data-url-input]").forEach((input) => {
+        const row = state.rows[Number(input.dataset.urlInput)];
+        if (!row) return;
+        const draft = saved.drafts.get(row.name);
+        if (draft !== undefined) input.value = draft;
+      });
+    }
   }
   if (!saved.focused) return;
-  const input = dom.repoList.querySelector(`[data-url-input="${saved.focused.index}"]`);
+  let input = null;
+  for (const source of zoneSources()) {
+    input = source.querySelector(`[data-url-input="${saved.focused.index}"]`);
+    if (input) break;
+  }
   if (!input) return;
   input.focus({ preventScroll: true });
   // `type="url"` suporta seleção; se o valor não bater, o navegador ajusta sozinho.
@@ -434,8 +554,8 @@ function restoreUrlDrafts(saved) {
  * o botão "Atualizar pendentes" perdendo e retomando o foco a cada passo.
  *
  * Só é usado no caminho `quiet`, em que todas as linhas do lote já estão
- * mapeadas — portanto não há <tr class="map-row"> para remover, e o formulário de
- * mapeamento das outras linhas fica intocado. Devolve false quando não dá para
+ * o formulário de vínculo vive na fila de revisão, não na tabela,
+ * e esta troca só toca no <tbody>. Devolve false quando não dá para
  * fazer de forma cirúrgica, e o chamador cai no render() completo.
  */
 function renderRowInPlace(row, index) {
@@ -471,7 +591,7 @@ function render() {
   }
 }
 
-function paintSteps(counts) {
+function paintSteps() {
   // As 3 etapas do topo refletem o progresso real, não são decorativas.
   const locate = $("step-locate");
   const compare = $("step-compare");
@@ -479,23 +599,34 @@ function paintSteps(counts) {
   if (locate) locate.dataset.done = state.base ? "true" : "false";
   const checked = state.rows.some((row) => row.behind !== undefined && row.behind !== null || row.error);
   if (compare) compare.dataset.done = checked ? "true" : "false";
-  if (swap) swap.dataset.done = state.base && counts.behind === 0 && counts.all > 0 ? "true" : "false";
+  // mesmo critério de countRows, sem pagar a contagem inteira de novo
+  const behindCount = state.rows.reduce((sum, row) => sum + (row.behind === true ? 1 : 0), 0);
+  if (swap) swap.dataset.done = state.base && behindCount === 0 && state.rows.length > 0 ? "true" : "false";
   document.querySelectorAll("[data-filter-link]").forEach((card) => {
-    if ("attentionCard" in card.dataset) {
-      // H4: o card soma sem-dono+erros; o link vai para a categoria não-vazia,
-      // senão o clique mostrava "Nenhum item neste filtro" com N > 0 no card.
-      const target = counts.unmapped > 0 ? "unmapped" : "error";
-      card.dataset.filterLink = target;
-      card.setAttribute("aria-label", target === "unmapped" ? "Ver itens sem dono" : "Ver itens com erro");
-    }
     card.dataset.active = card.dataset.filterLink === state.filter ? "true" : "false";
+    card.setAttribute("aria-pressed", card.dataset.active);
   });
+}
+
+function renderQueue(queued, order) {
+  if (!queued.length) {
+    dom.reviewSection.hidden = true;
+    dom.reviewList.innerHTML = "";
+    if (dom.reviewCount) dom.reviewCount.textContent = "0";
+    return;
+  }
+  dom.reviewSection.hidden = false;
+  if (dom.reviewCount) dom.reviewCount.textContent = String(queued.length);
+  dom.reviewList.innerHTML = queued
+    .map((row) => renderReviewItem(row, order.get(row) ?? -1))
+    .join("");
 }
 
 function renderUnsafe() {
   const focus = focusedRepoAction();
   const drafts = captureUrlDrafts();
   const rows = visibleRows();
+  const queued = queueRows();
   const counts = countRows();
   const order = new Map();
   state.rows.forEach((row, rowIndex) => {
@@ -504,6 +635,7 @@ function renderUnsafe() {
 
   dom.count.textContent = `${rows.length} de ${state.rows.length}`;
   dom.pathCaption.textContent = state.base || "Nenhuma pasta";
+  renderLastCheck();
   if (dom.search.value !== state.query) dom.search.value = state.query;
 
   dom.filters.querySelectorAll("[data-filter]").forEach((button) => {
@@ -512,17 +644,20 @@ function renderUnsafe() {
     button.setAttribute("aria-checked", active ? "true" : "false");
   });
   syncFilterTabIndex();
-  paintSteps(counts);
+  paintSteps();
 
   let html;
   if (state.busy && !state.rows.length && state.scanning) {
     html = renderLoading();
   } else if (rows.length) {
     html = rows.map((row) => renderRow(row, order.get(row) ?? -1)).join("");
+  } else if (queued.length) {
+    html = renderQueueNote();
   } else {
     html = renderEmpty();
   }
 
+  renderQueue(queued, order);
   dom.repoList.innerHTML = html;
   restoreRepoFocus(focus);
   restoreUrlDrafts(drafts);
@@ -537,7 +672,6 @@ function applyTheme(theme, persist = true) {
   state.theme = theme === "light" ? "light" : "dark";
   dom.root.dataset.colorScheme = state.theme;
   dom.themeColor.setAttribute("content", THEME_COLORS[state.theme]);
-  dom.themeLabel.textContent = state.theme === "dark" ? "Escuro" : "Claro";
   dom.themeIcon.setAttribute("href", state.theme === "dark" ? "#i-moon" : "#i-sun");
   if (persist) storeSet("alldown.theme", state.theme);
 }
@@ -575,8 +709,6 @@ function setView(view, options = {}) {
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
-  dom.viewTitle.textContent = VIEW_TITLES[view] || "Biblioteca";
-  closeSidebar();
   dom.main.scrollTo({ top: 0, behavior: REDUCED_MOTION.matches ? "auto" : "smooth" });
   if (options.write !== false) writeHashState();
 }
@@ -687,6 +819,7 @@ function setBusy(value) {
   dom.btnCheck.disabled = value || !state.base;
   setVariant(dom.btnAll, value || !state.base || state.rows.every((row) => row.behind !== true) ? "neutral" : "contrast");
   dom.syncDot.dataset.tone = value ? "busy" : "ok";
+  dom.syncState.dataset.tone = value ? "busy" : "ok";
   dom.syncLabel.textContent = value ? "processando" : "pronto";
   dom.statusProgress.hidden = !value;
   // aria-busy: esqueleto é só visual, sem isso leitor de tela não sabe que a tabela
@@ -883,6 +1016,9 @@ async function doCheck(fromScan = false) {
         const merged = { ...(previousByName[item.name] || {}), ...item };
         merged.error = item.error || null;
         if (item.error) merged.behind = null;
+        // O servidor persiste checked_at com o mesmo instante; isto mantém o
+        // frescor visível mesmo antes de um novo scan.
+        merged.last_check = new Date().toISOString();
         return merged;
       }),
     ];
@@ -1004,9 +1140,13 @@ async function doRollback(name) {
 async function mapRepo(index, url) {
   if (state.busy) return;
   const row = state.rows[index];
-  const clean = String(url || "").trim();
+  const clean = normalizeGitHubRef(url);
   if (!row || !clean) {
-    say("Informe uma URL do GitHub.", "warning", true);
+    say("Informe uma URL do GitHub ou dono/repo.", "warning", true);
+    return;
+  }
+  if (!isGitHubRepoUrl(clean)) {
+    say("Use dono/repo (ex.: acme/widget) ou uma URL do GitHub.", "warning", true);
     return;
   }
   setBusy(true);
@@ -1082,6 +1222,9 @@ function paintSwitches() {
   paint(dom.btnMode, dom.labelMode, state.zipOnly, "Só ZIP", "Pastas");
   paint(dom.btnBackup, dom.labelBackup, state.backup, "Ativo", "Desligado");
   paint(dom.btnShortcuts, dom.labelShortcuts, state.shortcuts, "Ligados", "Desligados");
+  // Badge persistente na Biblioteca quando o backup está desligado: sem ele,
+  // o risco só aparece no hint do segundo clique, com a decisão já tomada.
+  if (dom.backupOff) dom.backupOff.hidden = state.backup;
 }
 
 async function postFlag(endpoint, payload, apply) {
@@ -1109,54 +1252,6 @@ async function postFlag(endpoint, payload, apply) {
   }
 }
 
-/* ---------------------------------------------------------------- sidebar */
-function syncSidebarAccessibility() {
-  const mobile = window.matchMedia ? window.matchMedia("(max-width: 767px)").matches : false;
-  const open = dom.sidebar.dataset.open === "true";
-  // Em desktop o off-canvas não existe: um data-open="true" herdado de antes do
-  // resize faria o menu reaparecer aberto, cobrindo o conteúdo, ao voltar a mobile.
-  if (!mobile && open) {
-    dom.sidebar.dataset.open = "false";
-    dom.scrim.dataset.visible = "false";
-    sidebarMenuButton()?.setAttribute("aria-expanded", "false");
-    sidebarMenuButton()?.setAttribute("aria-label", "Abrir menu");
-    return;
-  }
-  dom.sidebar.inert = Boolean(mobile && !open);
-  dom.sidebar.setAttribute("aria-hidden", mobile && !open ? "true" : "false");
-}
-
-function sidebarMenuButton() {
-  return document.querySelector(".topbar__menu");
-}
-
-function toggleSidebar() {
-  const open = dom.sidebar.dataset.open !== "true";
-  dom.sidebar.dataset.open = open ? "true" : "false";
-  dom.scrim.dataset.visible = open ? "true" : "false";
-  const menu = sidebarMenuButton();
-  menu?.setAttribute("aria-expanded", open ? "true" : "false");
-  menu?.setAttribute("aria-label", open ? "Fechar menu" : "Abrir menu");
-  syncSidebarAccessibility();
-  // O drawer é um off-canvas: sem mover o foco para dentro, o Tab continua no
-  // conteúdo coberto e o leitor de tela nem sinaliza que o menu abriu.
-  if (open) {
-    const first = dom.sidebar.querySelector("button, a[href]");
-    if (first) first.focus();
-  }
-}
-
-function closeSidebar(options = {}) {
-  if (dom.sidebar.dataset.open !== "true") return;
-  dom.sidebar.dataset.open = "false";
-  dom.scrim.dataset.visible = "false";
-  const menu = sidebarMenuButton();
-  menu?.setAttribute("aria-expanded", "false");
-  menu?.setAttribute("aria-label", "Abrir menu");
-  syncSidebarAccessibility();
-  // Devolve o foco ao gatilho — sem isso o foco fica num elemento que sumiu.
-  if (options.returnFocus !== false) menu?.focus();
-}
 
 function focusScan() {
   // B12: sem setTimeout(40) frágil — o foco acontece no próximo frame,
@@ -1166,6 +1261,29 @@ function focusScan() {
   const focus = () => dom.pathInput.focus({ preventScroll: false });
   if (typeof window.requestAnimationFrame === "function") window.requestAnimationFrame(focus);
   else focus();
+}
+
+/* Toolbar da biblioteca: sticky no topo do viewport de rolagem, com sombra só
+   quando efetivamente "colada". Sentinel zero-height dispara o corte — um
+   scroll listener faria o mesmo com mais código; IntersectionObserver já é o
+   padrão do repo (ResizeObserver em initScrollThumb). */
+function initToolbarSticky() {
+  const toolbar = document.querySelector(".library-toolbar");
+  const root = dom.main.querySelector("[data-slot=scroll-view-viewport]");
+  if (!toolbar || !root || typeof IntersectionObserver !== "function") return;
+  const sentinel = document.createElement("div");
+  sentinel.setAttribute("aria-hidden", "true");
+  sentinel.style.height = "0";
+  toolbar.parentNode.insertBefore(sentinel, toolbar);
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        toolbar.classList.toggle("is-stuck", !entry.isIntersecting);
+      }
+    },
+    { root, threshold: 0 },
+  );
+  observer.observe(sentinel);
 }
 
 /* ------------------------------------------------------------ scroll thumb */
@@ -1234,6 +1352,27 @@ function refreshOrFocus() {
   else focusScan();
 }
 
+/* Abre/fecha o formulário de vínculo de um item da fila. Set permite mais de
+   um aberto; os rascunhos sobrevivem porque a captura cobre a fila também. */
+function toggleMapItem(index) {
+  const row = state.rows[index];
+  if (!row) return;
+  if (state.mapOpen.has(row.name)) state.mapOpen.delete(row.name);
+  else state.mapOpen.add(row.name);
+  render();
+}
+
+/* Card "Revisão ou erro": leva para a fila em vez de filtrar a tabela. */
+function focusReview() {
+  if (dom.reviewSection.hidden) {
+    say("Nada para revisar: todos os itens estão mapeados e sem erros.", "success", true);
+    return;
+  }
+  dom.reviewSection.scrollIntoView({ behavior: REDUCED_MOTION.matches ? "auto" : "smooth", block: "start" });
+  const first = dom.reviewList.querySelector("button");
+  if (first) first.focus({ preventScroll: true });
+}
+
 function confirmUpdateRow(index) {
   const row = state.rows[index];
   if (row?.behind === true) {
@@ -1266,7 +1405,9 @@ function confirmRollbackRow(index) {
 }
 
 function saveMapFrom(index) {
-  const input = dom.repoList.querySelector(`[data-url-input="${index}"]`);
+  const input = zoneSources()
+    .map((source) => source.querySelector(`[data-url-input="${index}"]`))
+    .find(Boolean);
   mapRepo(index, input?.value);
 }
 
@@ -1278,8 +1419,6 @@ function pickSuggestion(index, element) {
 // B7: tabela em vez de cadeia de ifs — adicionar ação = adicionar entrada,
 // sem tocar no meio do despachante. Ações desconhecidas são ignoradas.
 const ACTIONS = {
-  "toggle-sidebar": () => toggleSidebar(),
-  "close-sidebar": () => closeSidebar(),
   "toggle-theme": () => applyTheme(state.theme === "dark" ? "light" : "dark"),
   "focus-scan": () => focusScan(),
   "refresh-token": () => refreshToken(),
@@ -1289,6 +1428,8 @@ const ACTIONS = {
   "check-row": () => refreshOrFocus(),
   "update-row": (index) => confirmUpdateRow(index),
   "rollback-row": (index) => confirmRollbackRow(index),
+  "toggle-map": (index) => toggleMapItem(index),
+  "focus-review": () => focusReview(),
   "save-map": (index) => saveMapFrom(index),
   "suggest": (index) => suggestRepo(index),
   "pick-suggestion": (index, element) => pickSuggestion(index, element),
@@ -1329,9 +1470,9 @@ function init() {
   render();
   setBusy(false);
   setView(state.view);
-  syncSidebarAccessibility();
   registerEvents();
   initScrollThumb();
+  initToolbarSticky();
   refreshToken();
   refreshLog();
 
@@ -1344,6 +1485,8 @@ function init() {
     }, LOG_POLL_MS);
   }
   scheduleLogRefresh();
+  // O frescor do check envelhece com o relógio, não com os eventos: reaplica a cada 30 s.
+  window.setInterval(renderLastCheck, 30000);
 
   if (state.auto && looksLikePath(dom.pathInput.value.trim())) window.setTimeout(doScan, 120);
 }
@@ -1504,7 +1647,6 @@ function registerEvents() {
     saveMapFrom(Number(form.dataset.mapForm));
   });
 
-  window.addEventListener("resize", syncSidebarAccessibility);
   window.addEventListener("hashchange", applyHashState);
 
   document.querySelector(".skip-link")?.addEventListener("click", (event) => {
@@ -1514,7 +1656,7 @@ function registerEvents() {
     dom.main.focus({ preventScroll: true });
   });
   window.addEventListener("beforeunload", (event) => {
-    const dirty = Array.from(dom.repoList.querySelectorAll("[data-url-input]")).some(
+    const dirty = Array.from(document.querySelectorAll("[data-url-input]")).some(
       (input) => String(input.value || "").trim() !== ""
     );
     if (dirty) {
@@ -1525,13 +1667,18 @@ function registerEvents() {
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (state.mapOpen.size) {
+        state.mapOpen.clear();
+        render();
+        say("Mapeamentos fechados.", "info");
+        return;
+      }
       if (state.confirmRollback || state.confirmUpdate) {
         state.confirmRollback = null;
         state.confirmUpdate = null;
         render();
         say("Ação cancelada.", "info");
       }
-      closeSidebar();
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;

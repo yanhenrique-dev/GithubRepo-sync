@@ -17,9 +17,8 @@ test("J1: item sem dono QUE TAMBÉM tem erro mostra o tag em danger, não info",
   // o que o statusInfo decide
   assert.equal(s.statusInfo(row).tone, "danger", "premissa: statusInfo classifica como danger");
 
-  // o que o render efetivamente emite na coluna Estado
-  const html = s.renderRow(row, 0);
-  // ancora pelo conteúdo, não por posição: a célula de branch também é um tag
+  // o que a fila de revisão efetivamente emite (item com erro não vai para a tabela)
+  const html = s.renderReviewItem(row, 0);
   const erroTag = html.match(/<span data-component="tag"[^>]*>Erro<\/span>/);
   assert.ok(erroTag, `tag "Erro" não encontrado em:\n${html}`);
   assert.match(
@@ -66,14 +65,28 @@ test("item mapeado: coluna Estado usa a cor que o statusInfo pediu", () => {
   assert.match(html, /data-variant="warning"[^>]*>Atualizar</);
 });
 
-test("item sem dono: expõe o formulário de mapeamento logo abaixo da linha", () => {
-  const { sandbox: s } = loadApp({});
-  const row = item({ mapped: false, owner: null, repo: null, github_url: null, zip_path: null, local_dir: "/base/x" });
-  const html = s.renderRow(row, 0);
-  assert.match(html, /class="map-row"/, "faltou a linha de mapeamento");
-  assert.match(html, /data-url-input="0"/, "faltou o campo de URL");
-  assert.match(html, /data-action="save-map"/);
-  assert.match(html, /data-action="suggest"/);
+test("item sem dono vira cartão na fila; o formulário abre só ao clicar em Mapear", async () => {
+  const scan = {
+    path: "/base",
+    items: [item({ name: "aaa", mapped: false, owner: null, repo: null, github_url: null })],
+    zip_only: false,
+    backup: true,
+  };
+  const { sandbox: s, reviewList, settle } = loadApp({ scan, path: "/base", autoScan: true });
+  await settle();
+
+  assert.doesNotMatch(reviewList.innerHTML, /data-url-input/, "o scan chegou com o formulário já aberto");
+  assert.match(reviewList.innerHTML, /data-action="toggle-map"/);
+  assert.match(reviewList.innerHTML, /aria-expanded="false"/);
+
+  s.toggleMapItem(0);
+  assert.match(reviewList.innerHTML, /data-url-input="0"/);
+  assert.match(reviewList.innerHTML, /aria-expanded="true"/);
+  assert.match(reviewList.innerHTML, /data-action="save-map"/);
+  assert.match(reviewList.innerHTML, /data-action="suggest"/);
+
+  s.toggleMapItem(0);
+  assert.doesNotMatch(reviewList.innerHTML, /data-url-input/, "segundo clique não fechou");
 });
 
 test("sem backup disponível, o botão de reverter sai desabilitado", () => {
@@ -142,15 +155,16 @@ function scanComSemDono(nomes = ["aaa", "bbb"]) {
 }
 
 test("o que foi digitado no formulário de mapeamento sobrevive ao re-render", async () => {
-  const { sandbox: s, repoList, settle } = loadApp({
+  const { sandbox: s, reviewList, settle } = loadApp({
     scan: scanComSemDono(["aaa"]),
     path: "/base",
     autoScan: true,
   });
   await settle();
+  s.toggleMapItem(0); // abre o formulário da fila
 
-  const input = repoList.__inputs[0];
-  assert.ok(input, `premissa: o scan sem dono tem que renderizar o formulário:\n${repoList.innerHTML.slice(0, 300)}`);
+  const input = reviewList.__inputs[0];
+  assert.ok(input, `premissa: o scan sem dono tem que renderizar o formulário:\n${reviewList.innerHTML.slice(0, 300)}`);
 
   // o usuário digita a URL e continua com o cursor no meio dela
   const digitado = "https://github.com/acme/widget";
@@ -161,7 +175,7 @@ test("o que foi digitado no formulário de mapeamento sobrevive ao re-render", a
 
   s.render(); // qualquer evento dispara isto: busca, filtro, setBusy, update
 
-  const depois = repoList.__inputs[0];
+  const depois = reviewList.__inputs[0];
   assert.equal(depois.value, digitado, "o texto digitado foi apagado pelo re-render");
   assert.equal(depois.focused, 1, "o foco não voltou para o input");
   assert.equal(depois.selectionStart, 7, "o cursor não voltou ao lugar");
@@ -172,38 +186,41 @@ test("o rascunho acompanha a LINHA, não a posição", async () => {
   // Se o rascunho fosse chaveado pelo índice, digitar em "aaa" e depois filtrar
   // para "bbb" jogaria a URL na linha errada — o pior tipo de bug aqui, porque
   // "Salvar" gravaria o repositório na pessoa errada.
-  const { sandbox: s, repoList, settle } = loadApp({
+  const { sandbox: s, reviewList, settle } = loadApp({
     scan: scanComSemDono(["aaa", "bbb"]),
     path: "/base",
     autoScan: true,
   });
   await settle();
+  s.toggleMapItem(0);
+  s.toggleMapItem(1);
 
-  const primeiro = repoList.__inputs.find((el) => el.label === "aaa");
-  assert.ok(primeiro, `premissa: as duas linhas têm formulário:\n${repoList.innerHTML.slice(0, 300)}`);
+  const primeiro = reviewList.__inputs.find((el) => el.label === "aaa");
+  assert.ok(primeiro, `premissa: as duas linhas têm formulário:\n${reviewList.innerHTML.slice(0, 300)}`);
   primeiro.value = "https://github.com/acme/aaa";
   s.document.activeElement = primeiro;
 
   s.setFilter("all"); // força re-render com as duas linhas visíveis
 
-  const deNovo = repoList.__inputs;
+  const deNovo = reviewList.__inputs;
   assert.equal(deNovo.find((el) => el.label === "aaa").value, "https://github.com/acme/aaa");
   assert.equal(deNovo.find((el) => el.label === "bbb").value, "", "o rascunho vazou para a linha errada");
 });
 
 test("re-render repetido não duplica nem degrada o rascunho", async () => {
-  const { sandbox: s, repoList, settle } = loadApp({
+  const { sandbox: s, reviewList, settle } = loadApp({
     scan: scanComSemDono(["aaa"]),
     path: "/base",
     autoScan: true,
   });
   await settle();
-  repoList.__inputs[0].value = "https://github.com/acme/widget";
+  s.toggleMapItem(0);
+  reviewList.__inputs[0].value = "https://github.com/acme/widget";
 
   for (let i = 0; i < 5; i++) s.render();
 
-  assert.equal(repoList.__inputs.length, 1, "o re-render duplicou inputs");
-  assert.equal(repoList.__inputs[0].value, "https://github.com/acme/widget");
+  assert.equal(reviewList.__inputs.length, 1, "o re-render duplicou inputs");
+  assert.equal(reviewList.__inputs[0].value, "https://github.com/acme/widget");
 });
 
 /* ------------------------------------------- o lote nao reconstroi a tabela toda */
@@ -289,4 +306,53 @@ test("pasta escolhida mas sem itens, o empty state explica o motivo", async () =
 
   assert.match(repoList.innerHTML, /Nenhum repositório encontrado/);
   assert.doesNotMatch(repoList.innerHTML, /Escolha uma pasta/);
+});
+
+/* ------------------------------------------------------- fila de revisão */
+test("a fila aparece com itens sem dono e a tabela aponta para ela, sem linhas mortas", async () => {
+  const scan = {
+    path: "/base",
+    items: [item({ name: "aaa", mapped: false, owner: null, repo: null, github_url: null })],
+    zip_only: false,
+    backup: true,
+  };
+  const { dom, repoList, settle } = loadApp({ scan, path: "/base", autoScan: true });
+  await settle();
+
+  assert.equal(dom.get("review-section").hidden, false, "a fila deveria estar visível com um item sem dono");
+  assert.equal(dom.get("review-count").textContent, "1");
+  assert.match(repoList.innerHTML, /Para revisar/, "a tabela deveria apontar para a fila");
+  assert.doesNotMatch(repoList.innerHTML, /data-url-input/, "formulário de mapeamento não pertence à tabela");
+});
+
+test("a fila some quando tudo está mapeado e sem erro", async () => {
+  const ok = item({ name: "ok", behind: false });
+  const scan = { path: "/base", items: [ok], zip_only: false, backup: true };
+  const { dom, settle } = loadApp({ scan, check: [ok], path: "/base", autoScan: true });
+  await settle();
+
+  assert.equal(dom.get("review-section").hidden, true, "fila deveria sumir sem itens que pedem ação");
+  assert.equal(dom.get("review-count").textContent, "0");
+});
+
+test("item com erro aparece na fila com o motivo, não como linha auditada da tabela", async () => {
+  const broken = item({ name: "broken", error: "rate limit" });
+  const scan = { path: "/base", items: [broken], zip_only: false, backup: true };
+  const { dom, reviewList, repoList, settle } = loadApp({ scan, check: [broken], path: "/base", autoScan: true });
+  await settle();
+
+  assert.equal(dom.get("review-count").textContent, "1");
+  assert.match(reviewList.innerHTML, /rate limit/);
+  assert.match(reviewList.innerHTML, /data-action="check-row"/, "item de erro oferece checar de novo");
+  assert.doesNotMatch(repoList.innerHTML, /broken/, "row com erro não pode aparecer na tabela como auditada");
+});
+
+test("focus-review avisa quando não há nada para revisar", async () => {
+  const ok = item({ name: "ok", behind: false });
+  const scan = { path: "/base", items: [ok], zip_only: false, backup: true };
+  const { sandbox: s, dom, settle } = loadApp({ scan, check: [ok], path: "/base", autoScan: true });
+  await settle();
+
+  s.handleAction("focus-review", { dataset: {} });
+  assert.match(dom.get("status-text").textContent, /Nada para revisar/);
 });

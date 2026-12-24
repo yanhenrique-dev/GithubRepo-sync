@@ -13,13 +13,13 @@ Nenhum valor foi inventado. Se não está no CSS-fonte, não está aqui.
 | `static/tokens.css` | Rampas, alfa, cores de estado, semânticos light/dark, elevação, raios, tipografia, movimento |
 | `static/components.css` | Primitives em uso no caminho crítico (`button`, `input`, `switch`, `tag`, `segmented`, `avatar`, `card`, `toast`, `data-table`, `scroll-view`, …) |
 | `static/components-optional.css` | Primitives fora do caminho crítico (`textarea`, `select`, `checkbox`, `tooltip`, `drawer`, `dialog`, `menu`) — **não** carregado por padrão, ~7KB gzip poupados |
-| `static/shell.css` | Grid do app, sidebar, header, page shell, as três telas |
+| `static/shell.css` | Grid do app, topbar, page shell, as três telas |
 | `static/theme.js` | Aplica o tema antes da primeira pintura (bloqueante, por causa da CSP) |
 | `static/index.html` | Markup das três telas e a ordem de carga |
 | `STYLEGUIDE.md` | Este documento |
 
 Ordem de carga no HTML: `theme.js` → `tokens.css` → `components.css` → `shell.css`.
-Versão única `?v=3` nos quatro assets + `theme.js` (antes `?v=1`/`?v=2`/sem versão,
+Versão única `?v=12` nos quatro assets + `theme.js` (antes `?v=1`/`?v=2`/sem versão,
 sempre inconsistente). `Cache-Control: immutable` no servidor para `?v=`.
 
 ## Convenção de atributos
@@ -192,26 +192,38 @@ neste sistema. Monospace: `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas
 ## Layout
 
 ```
-┌──────────────────────────────────────────────┐
-│ header  h 48px · bg-base · .5px embaixo      │  sticky
-├────────────┬─────────────────────────────────┤
-│ sidebar    │ main                            │
-│ w 232px    │ padding 24px 32px               │
-│ bg-base    │ max-width 1200px                │
-│ .5px dir.  │  breadcrumb (11px faint)         │
-│ nav item   │  h1 15px/20px w530               │
-│ h 28px     │  descrição 13px muted            │
-│ raio 4px   │  cards grid gap 16px            │
-│ gap 2px    │                                 │
-└────────────┴─────────────────────────────────┘
+┌─────────────────────────────────────────────────────────┐
+│ topbar  h 48px · bg-base · .5px embaixo                 │  sticky
+│ brand-lockup · nav-items (Biblioteca | Adicionar pasta  │
+│ Atividade | Preferências | Aparência)                   │
+│ connection-card · sync-state · [Checar]                 │
+├─────────────────────────────────────────────────────────┤
+│ main  padding 24px 32px                                 │
+│ max-width 1200px                                        │
+│  nav item h 28px · raio 4px · gap 2px                   │
+│  h1 15px/20px w530                                      │
+│  descrição 13px muted                                   │
+│  cards grid gap 16px                                    │
+└─────────────────────────────────────────────────────────┘
 ```
 
 `html` é `--bg-deep`, `body` é `--bg-base`. Sem gradiente de fundo em página.
 
-- `<1024px` — sidebar vira rail de `72px` (só ícones)
-- `<768px` — sidebar vira off-canvas, `topbar__menu` aparece
+- `<1024px` — contadores (`.nav-item__value`) somem da nav
+- `<768px` — rótulos (`.nav-item__label`) somem: nav vira trilho de ícones; `.header-check` fica só ícone; `connection-card__copy em` e paddings reduzidos; `main` com `padding: 16px`
 - Cards: `repeat(auto-fit, minmax(180px, 1fr))`, `gap: 12px`, `min-height: 88px`
 - Densidade alta: o shell cabe sem scroll em 900px de altura
+- Toolbar da tabela (`.library-toolbar`) é sticky no topo do viewport: sombra só
+  quando colada (classe `is-stuck` via IntersectionObserver em `initToolbarSticky()`)
+- `#status` é pílula tonal (`border-radius: --v2-radius-pill`); os pares
+  fg/bg de estado foram medidos e passam de 4.5:1 nos dois temas:
+
+| Tom | Light | Dark |
+|---|---|---|
+| success | 5.03:1 | 7.29:1 |
+| warning | 6.88:1 | 6.78:1 |
+| danger | 5.29:1 | 5.42:1 |
+| info | 6.54:1 | 5.22:1 |
 
 ## Scrollbar
 

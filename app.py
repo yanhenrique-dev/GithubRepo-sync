@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from core import settings
 from core.contract import (
     CheckResponse,
     FlagResponse,
@@ -72,12 +73,17 @@ MAX_CHECK_ITEMS = 1000
 # `name` serializam (completa o lock por thread de core/updater).
 _async_guard = threading.Lock()
 _async_locks: dict[str, asyncio.Lock] = {}
+_LOCK_MAX = 256  # bound: sessões longas com muitas pastas não acumulam locks
 
 
 def _update_lock(name: str) -> asyncio.Lock:
     with _async_guard:
         lk = _async_locks.get(name)
         if lk is None:
+            if len(_async_locks) >= _LOCK_MAX:
+                # descarta os primeiros não travados (dict preserva ordem de inserção)
+                for k in [k for k, v in _async_locks.items() if not v.locked()][: len(_async_locks) - _LOCK_MAX + 1]:
+                    _async_locks.pop(k, None)
             lk = _async_locks[name] = asyncio.Lock()
         return lk
 
@@ -90,13 +96,32 @@ def _check_name(name: str) -> None:
 
 
 def log(msg: str) -> None:
-    LOG.append(str(msg).replace("\r", " ").replace("\n", " ")[:1000])
+    line = str(msg).replace("\r", " ").replace("\n", " ")[:1000]
+    LOG.append(line)
+    # Opcional: teto persistente (ALLDOWN_LOG_FILE) — o deque em memória some
+    # no restart. Mesma sanitização e limite de tamanho, sem vazar segredos
+    # (mensagens vêm de operações locais, token nunca entra).
+    log_file = settings.log_file()
+    if log_file is not None:
+        try:
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            from datetime import datetime
+
+            stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            with log_file.open("a", encoding="utf-8") as fh:
+                fh.write(f"{stamp} {line}\n")
+        except OSError:
+            pass  # log nunca derruba a operação
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    settings.validate()
     log("REPOREFRESH PRONTO.")
     yield
+    from core.github import close_clients
+
+    await close_clients()
 
 
 app = FastAPI(title="RepoRefresh", lifespan=lifespan)
@@ -107,7 +132,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
 def _host_allowed(request: Request) -> bool:
-    if os.getenv("ALLDOWN_ALLOW_REMOTE", "0").strip() == "1":
+    if settings.allow_remote():
         return True
     return request.url.hostname in {"127.0.0.1", "localhost", "::1"}
 
@@ -147,7 +172,7 @@ async def local_only(request: Request, call_next):
     cross_site = request.headers.get("sec-fetch-site", "").lower() == "cross-site"
     if request.method not in {"GET", "HEAD", "OPTIONS"} and (cross_site or not _same_origin(request)):
         return JSONResponse({"detail": "Origem não permitida."}, status_code=403)
-    if os.getenv("ALLDOWN_ALLOW_REMOTE", "0").strip() != "1":
+    if not settings.allow_remote():
         client_host = request.client.host if request.client else None
         if not _is_local_client(client_host):
             response = JSONResponse({"detail": "API disponível apenas localmente."}, status_code=403)

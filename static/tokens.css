@@ -17,21 +17,21 @@
   font-style: normal;
   font-weight: 440;
   font-display: swap;
-  src: url("/static/fonts/inter-400.woff2?v=3") format("woff2");
+  src: url("/static/fonts/inter-400.woff2?v=12") format("woff2");
 }
 @font-face {
   font-family: "Inter";
   font-style: normal;
   font-weight: 530;
   font-display: swap;
-  src: url("/static/fonts/inter-500.woff2?v=3") format("woff2");
+  src: url("/static/fonts/inter-500.woff2?v=12") format("woff2");
 }
 @font-face {
   font-family: "Inter";
   font-style: normal;
   font-weight: 610;
   font-display: swap;
-  src: url("/static/fonts/inter-600.woff2?v=3") format("woff2");
+  src: url("/static/fonts/inter-600.woff2?v=12") format("woff2");
 }
 
 /* --------------------------------------------------------------------------
@@ -275,7 +275,6 @@
 
   /* Geometria do shell (§3 do enunciado) */
   --v2-header-height: 48px;
-  --v2-sidebar-width: 232px;
   --v2-content-max: 1200px;
 }
 

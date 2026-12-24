@@ -45,6 +45,7 @@ function makeEl(tag = "div", id = "") {
     blur() {},
     click() {},
     scrollTo() {},
+    scrollIntoView() {},
     appendChild(c) {
       this.children.push(c);
       c.parentNode = this;
@@ -108,54 +109,65 @@ export function loadApp(opts = {}) {
   mainEl.querySelector = () => makeEl("div");
   mainEl.scrollTo = () => {};
 
-  const repoList = byId.get("repo-list");
+  function makeUrlInput(index, label) {
+    return {
+      dataset: { urlInput: index },
+      label,
+      value: "",
+      selectionStart: null,
+      selectionEnd: null,
+      focused: 0,
+      focus() {
+        this.focused += 1;
+      },
+      setSelectionRange(a, b) {
+        this.selectionStart = a;
+        this.selectionEnd = b;
+      },
+    };
+  }
 
   /* O shim nao faz parse de HTML, entao `innerHTML = html` nao cria elements.
-     Para o que importa do render, modelamos o essencial: cada atribuicao a
-     innerHTML DESTRUI os inputs velhos e recria os que o html declara — que e
-     exatamente o bug do A5. O input recem-criado tem value="" e sem foco, como
-     no DOM real, e carrega o nome da linha no aria-label para o teste poder
-     conferir que o rascunho voltou para a linha certa. */
-  repoList.__inputs = [];
-  repoList.__renders = 0; // quantas vezes o <tbody> foi reconstruido por inteiro
-  let __html = "";
-  const makeUrlInput = (index, label) => ({
-    dataset: { urlInput: index },
-    label,
-    value: "",
-    selectionStart: null,
-    selectionEnd: null,
-    focused: 0,
-    focus() {
-      this.focused += 1;
-    },
-    setSelectionRange(a, b) {
-      this.selectionStart = a;
-      this.selectionEnd = b;
-    },
-  });
-  Object.defineProperty(repoList, "innerHTML", {
-    get: () => __html,
-    set(value) {
-      __html = String(value);
-      repoList.__renders += 1;
-      repoList.__inputs = [];
-      for (const m of __html.matchAll(
-        /<input[^>]*\bdata-url-input="(\d+)"[^>]*\baria-label="([^"]*)"/g
-      )) {
-        repoList.__inputs.push(makeUrlInput(m[1], m[2].replace(/^URL do GitHub para /, "")));
-      }
-    },
-    configurable: true,
-  });
-  repoList.querySelectorAll = (sel) => (sel === "[data-url-input]" ? repoList.__inputs : []);
-  repoList.querySelector = (sel) => {
-    const m = /^\[data-url-input="(\d+)"\]$/.exec(sel);
-    if (!m) return null;
-    return repoList.__inputs.find((el) => el.dataset.urlInput === m[1]) ?? null;
-  };
-  // os inputs do formulario moram "dentro" do <tbody> para efeitos de contains()
-  repoList.contains = (node) => repoList.__inputs.includes(node) || makeEl.prototype.contains.call(repoList, node);
+     Para o que importa do render, modelamos o essencial nas DUAS zonas que
+     carregam [data-url-input]: a tabela (<tbody>) e a fila de revisao
+     (#review-list). Cada atribuicao a innerHTML DESTRUI os inputs velhos e
+     recria os que o html declara — que e exatamente o bug do A5. O input
+     recem-criado tem value="" e sem foco, como no DOM real, e carrega o nome
+     da linha no aria-label para o teste poder conferir que o rascunho voltou
+     para a linha certa. */
+  function modelUrlInputs(el, { countRenders = false } = {}) {
+    el.__inputs = [];
+    if (countRenders) el.__renders = 0;
+    let __html = "";
+    Object.defineProperty(el, "innerHTML", {
+      get: () => __html,
+      set(value) {
+        __html = String(value);
+        if (countRenders) el.__renders += 1;
+        el.__inputs = [];
+        for (const m of __html.matchAll(
+          /<input[^>]*\bdata-url-input="(\d+)"[^>]*\baria-label="([^"]*)"/g
+        )) {
+          el.__inputs.push(makeUrlInput(m[1], m[2].replace(/^URL do GitHub para /, "")));
+        }
+      },
+      configurable: true,
+    });
+    el.querySelectorAll = (sel) => (sel === "[data-url-input]" ? el.__inputs : []);
+    el.querySelector = (sel) => {
+      const m = /^\[data-url-input="(\d+)"\]$/.exec(sel);
+      if (!m) return null;
+      return el.__inputs.find((el2) => el2.dataset.urlInput === m[1]) ?? null;
+    };
+    el.contains = (node) =>
+      el.__inputs.includes(node) ||
+      (el.children ?? []).some((c) => c === node || (c.contains && c.contains(node)));
+  }
+
+  const repoList = byId.get("repo-list");
+  modelUrlInputs(repoList, { countRenders: true });
+  const reviewList = byId.get("review-list");
+  modelUrlInputs(reviewList);
 
   const timers = [];
   const matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
@@ -168,8 +180,6 @@ export function loadApp(opts = {}) {
       activeElement: null,
       getElementById: (id) => byId.get(id) ?? null,
       querySelector: (sel) => {
-        if (sel === ".mobile-scrim") return makeEl("button");
-        if (sel === ".topbar__menu") return makeEl("button");
         if (sel === '[data-action="toggle-theme"] use') return themeUse;
         if (sel === '[data-action="toggle-theme"]') return themeBtn;
         return null;
@@ -211,7 +221,7 @@ export function loadApp(opts = {}) {
       }
       return { ok: true, status: 200, json: async () => ({ lines: [] }) };
     }),
-    window: { addEventListener() {}, setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout() {}, requestAnimationFrame: (fn) => { timers.push(fn); return timers.length; }, cancelAnimationFrame() {}, matchMedia },
+    window: { addEventListener() {}, setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, requestAnimationFrame: (fn) => { timers.push(fn); return timers.length; }, cancelAnimationFrame() {}, matchMedia },
   };
   sandbox.globalThis = sandbox;
   sandbox.self = sandbox;
@@ -239,7 +249,7 @@ export function loadApp(opts = {}) {
     for (const t of timers.splice(0)) t();
   }
 
-  return { sandbox, dom: byId, repoList, settle, runTimersSync, pathWrap, statusUse, themeUse };
+  return { sandbox, dom: byId, repoList, reviewList, settle, runTimersSync, pathWrap, statusUse, themeUse };
 }
 
 /** fixture de item no mesmo shape que core/scanner.py devolve */
