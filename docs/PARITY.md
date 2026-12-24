@@ -43,8 +43,8 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
 | Shell: topbar, navegação Biblioteca/Atividade/Preferências, tema claro/escuro, status bar | ✅ |
-| Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover | ✅ (preferências em arquivo XDG ainda ⬜) |
-| Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, lista de repos, Checar, Atualizar, Reverter | ✅ parcial (lista custom; `DataTable` virtual, filtros/busca, fila "Para revisar", mapeamento/sugestões e confirmações em diálogo ainda ⬜) |
+| Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover, status/cota no boot | ✅ (preferências em arquivo XDG ainda ⬜) |
+| Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, lista de repos, Checar, Atualizar/Reverter com confirmação | ✅ parcial (lista custom; `DataTable` virtual, filtros/busca, fila "Para revisar" e mapeamento/sugestões ainda ⬜) |
 | Progresso/toasts de update em tempo real (ProgressBus na UI) | ⬜ (API/task pronta; UI ainda mostra status) |
 | Atividade: log do serviço + atualizar | ✅ parcial (sem polling/pausa e sem virtualização ainda) |
 | Atalhos E/C globais, i18n pt-BR, AccessKit/accessibility_id | ⬜ M6 |

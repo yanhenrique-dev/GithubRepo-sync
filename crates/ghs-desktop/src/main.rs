@@ -35,6 +35,12 @@ enum AppView {
     Settings,
 }
 
+#[derive(Clone)]
+enum ConfirmAction {
+    Update(String),
+    Rollback(String),
+}
+
 struct GithubRepoSyncApp {
     service: Arc<AppService>,
     runtime: Arc<tokio::runtime::Runtime>,
@@ -52,6 +58,7 @@ struct GithubRepoSyncApp {
     shortcuts: bool,
     busy: bool,
     status: String,
+    confirm: Option<ConfirmAction>,
     task: Option<Task<()>>,
 }
 
@@ -96,7 +103,7 @@ impl GithubRepoSyncApp {
                 .masked(true)
                 .placeholder("ghp_… ou github_pat_…")
         });
-        Self {
+        let mut app = Self {
             service,
             runtime,
             view: AppView::Library,
@@ -113,8 +120,23 @@ impl GithubRepoSyncApp {
             shortcuts: true,
             busy: false,
             status: "Pronto.".to_string(),
+            confirm: None,
             task: None,
-        }
+        };
+        let service = app.service.clone();
+        let runtime = app.runtime.clone();
+        app.task = Some(cx.spawn(async move |this, cx| {
+            let result = runtime
+                .spawn(async move { service.token_status().await })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Ok(status) = result {
+                    this.token_status = status;
+                }
+                cx.notify();
+            });
+        }));
+        app
     }
 
     fn path_value(&self, cx: &App) -> String {
@@ -413,17 +435,20 @@ impl GithubRepoSyncApp {
         let runtime = self.runtime.clone();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
-                .spawn(async move { service.set_token(&token).await })
+                .spawn(async move {
+                    let saved = service.set_token(&token).await?;
+                    let status = service.token_status().await;
+                    Ok::<_, ghs_domain::DomainError>((saved, status))
+                })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match result {
-                    Ok(Ok(_)) => {
+                    Ok(Ok((_, status))) => {
+                        this.token_status = status;
                         window.push_notification(
                             (NotificationType::Success, "Token salvo em .env local."),
                             cx,
                         );
-                        this.token_status.configured = true;
-                        this.token_status.valid = None;
                     }
                     Ok(Err(err)) => {
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
@@ -653,8 +678,10 @@ impl GithubRepoSyncApp {
                                     .primary()
                                     .small()
                                     .label("Atualizar")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.run_update(name_update.clone(), window, cx);
+                                    .on_click(cx.listener(move |this, _, _window, cx| {
+                                        this.confirm =
+                                            Some(ConfirmAction::Update(name_update.clone()));
+                                        cx.notify();
                                     })),
                             )
                             .when(can_rollback, |el| {
@@ -663,8 +690,11 @@ impl GithubRepoSyncApp {
                                         .warning()
                                         .small()
                                         .label("Reverter")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.run_rollback(name_rollback.clone(), window, cx);
+                                        .on_click(cx.listener(move |this, _, _window, cx| {
+                                            this.confirm = Some(ConfirmAction::Rollback(
+                                                name_rollback.clone(),
+                                            ));
+                                            cx.notify();
                                         })),
                                 )
                             }),
@@ -703,6 +733,71 @@ impl GithubRepoSyncApp {
                         ),
                     ),
             )
+            .when_some(self.confirm.clone(), |el, pending| {
+                let (title, detail) = match &pending {
+                    ConfirmAction::Update(name) => (
+                        format!("Confirmar atualização de {name}?"),
+                        if self.backup {
+                            "Backup .bak será criado para permitir reversão.".to_string()
+                        } else {
+                            "Backup desligado: sem reversão após atualizar.".to_string()
+                        },
+                    ),
+                    ConfirmAction::Rollback(name) => (
+                        format!("Confirmar reversão de {name}?"),
+                        "O conteúdo atual será trocado pelo backup mais antigo.".to_string(),
+                    ),
+                };
+                el.child(
+                    h_flex()
+                        .p_3()
+                        .gap_3()
+                        .items_center()
+                        .justify_between()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().warning)
+                        .bg(cx.theme().group_box)
+                        .child(
+                            v_flex().gap_1().child(Label::new(title)).child(
+                                Label::new(detail)
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    Button::new("confirm-cancel")
+                                        .ghost()
+                                        .small()
+                                        .label("Cancelar")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.confirm = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("confirm-ok")
+                                        .primary()
+                                        .small()
+                                        .label("Confirmar")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            match this.confirm.take() {
+                                                Some(ConfirmAction::Update(name)) => {
+                                                    this.run_update(name, window, cx);
+                                                }
+                                                Some(ConfirmAction::Rollback(name)) => {
+                                                    this.run_rollback(name, window, cx);
+                                                }
+                                                None => {}
+                                            }
+                                        })),
+                                ),
+                        ),
+                )
+            })
             .child(
                 h_flex()
                     .gap_2()
