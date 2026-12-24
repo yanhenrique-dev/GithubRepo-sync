@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=GithubRepo-sync
+Comment=Atualizador local de repositórios do GitHub
+Exec=githubreposync
+Icon=githubreposync
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=false
+StartupWMClass=githubreposync

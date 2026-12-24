@@ -14,6 +14,7 @@ skills-lock.json
 .ruff_cache/
 .coverage
 /target/
+/dist/
 *.corrupt-*
 .ghreposync-journal-*.json
 **/state.json.bak

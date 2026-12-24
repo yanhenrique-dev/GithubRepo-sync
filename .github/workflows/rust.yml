@@ -35,3 +35,5 @@ jobs:
             libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1
       - run: cargo check -p ghs-desktop
       - run: cargo clippy -p ghs-desktop --all-targets -- -D warnings
+      - run: cargo build -p ghs-desktop
+      - run: packaging/linux/package.sh target/debug/githubreposync

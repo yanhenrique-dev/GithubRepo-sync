@@ -22,8 +22,9 @@ mod i18n_tests {
         assert_eq!(tr("app.nav.library"), "Biblioteca");
         assert_eq!(tr("app.actions.scan"), "Escanear");
         assert_eq!(tr("app.settings.title"), "Preferências");
-        rust_i18n::set_locale("en");
-        assert_eq!(tr("app.nav.library"), "Library");
-        rust_i18n::set_locale("pt-BR");
+        assert_eq!(
+            rust_i18n::t!("app.nav.library", locale = "en").to_string(),
+            "Library"
+        );
     }
 }

@@ -35,7 +35,8 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
 | Testes de API HTTP/auth/contrato | Python | 6 ✅ |
 | Testes de view-model/i18n/prefs/shortcuts do desktop | JS | 8 ✅ |
-| Total | 201 Python + 54 JS | **47 Rust** (em crescimento) |
+| Testes de bandeja SNI e instância única | — | 2 ✅ |
+| Total | 201 Python + 54 JS | **49 Rust** (em crescimento) |
 
 ## Frontend GPUI Kit 1.1.0
 
@@ -51,12 +52,15 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Fila "Para revisar" | ✅ itens sem dono/erro acima da coleção |
 | Mapeamento inline + sugestões | ✅ URL/branch, sugestões da Search API clicáveis, salvar com rescan/check |
 | Progresso/toasts em tempo real | ✅ `ProgressBus::subscribe` via bridge Tokio→GPUI; `Progress` determinado/indeterminado + notificação de done/error |
-| Atividade: log do serviço + atualizar | ✅ parcial (sem polling/pausa e sem virtualização ainda) |
+| Atividade: log virtualizado + polling só na view ativa | ✅ `v_virtual_list` + `LogBus`; polling 8s só enquanto `AppView::Activity` está ativa (cancelado ao sair) |
 | Atalhos globais E/C com opt-out | ✅ `KeyBinding` em contexto `GhWorkspace && !Input` (não dispara em campos de texto), switch "Atalhos de teclado" + `shortcut_allowed` testado |
 | i18n pt-BR | ✅ `rust-i18n` 4.2 + `locales/ui.yml` (pt-BR/en), `extend!(gpui_component)` e `set_locale("pt-BR")` |
 | Acessibilidade AccessKit | ✅ `accessibility_id`/`accessibility_label` em botões, inputs, switches e DataTable; `LiveRegion` para o status; `cell_label` na tabela |
 | Preferências em XDG | ✅ `XDG_CONFIG_HOME/githubreposync/ui.json` (dark, auto_scan, shortcuts, base_path, filter) com escrita atômica e testes |
-| Bandeja/SNI, instância única, empacotamento | ⬜ M7 |
+| Bandeja/SNI | ✅ `ksni` (StatusNotifierItem/KDE Plasma) com menu Abrir janela/Sair; fallback silencioso sem watcher/D-Bus |
+| Instância única | ✅ lock exclusivo `fs2` em `XDG_RUNTIME_DIR/githubreposync.lock` (ou temp) + teste |
+| Empacotamento Linux | 🟡 `package.sh` gera `.tar.gz` com binário/desktop/ícone/licença e `.deb` quando há `dpkg-deb`; validado localmente |
+| Empacotamento macOS/Windows + release CI | ⬜ M7/M8 |
 | Dual-run Python × Rust, paridade 100%, cutover v2.0.0 | ⬜ M8 |
 
 > Evolução M5/M6 nesta iteração: o app `githubreposync` abre uma janela real,

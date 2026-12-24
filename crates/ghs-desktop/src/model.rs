@@ -183,6 +183,11 @@ pub fn visible_rows(
         .collect()
 }
 
+/// O log só é consultado periodicamente enquanto a view Atividade está ativa.
+pub fn should_poll_log(view_is_activity: bool) -> bool {
+    view_is_activity
+}
+
 pub fn suggestion_query(item: &ScannedItem) -> String {
     item.suggested_repo
         .clone()
@@ -365,5 +370,7 @@ mod tests {
         assert!(!shortcut_allowed(true, "e", true, false));
         assert!(!shortcut_allowed(true, "e", false, true));
         assert!(!shortcut_allowed(true, "x", false, false));
+        assert!(should_poll_log(true));
+        assert!(!should_poll_log(false));
     }
 }

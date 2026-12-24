@@ -8,7 +8,9 @@
 rust_i18n::i18n!("locales", fallback = "en");
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ghs_adapters::github::ReqwestGitHubClient;
 use ghs_adapters::scanner::FsDiscovery;
@@ -19,11 +21,13 @@ use ghs_application::ports::SettingsStore;
 use ghs_application::{AppService, LogBus, ProgressBus};
 use ghs_desktop::model::{
     Filter, StatusKind, compute_counts, format_size, review_rows, short_sha, shortcut_allowed,
-    status_detail, status_kind, suggestion_query, visible_rows,
+    should_poll_log, status_detail, status_kind, suggestion_query, visible_rows,
 };
 use ghs_desktop::prefs::{UiPrefs, load_prefs, save_prefs};
 use ghs_desktop::tr;
 use ghs_domain::models::{CheckedItem, ProgressResponse, ScannedItem, Suggestion, TokenStatus};
+use ghs_platform::single_instance::SingleInstance;
+use ghs_platform::tray::{TrayAction, run_tray};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component as gpui_component;
 use gpui_kit::component::{
@@ -37,6 +41,7 @@ use gpui_kit::component::{
     switch::Switch,
     table::{Column, DataTable, TableDelegate, TableState},
     tag::Tag,
+    v_virtual_list,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -264,6 +269,10 @@ struct GithubRepoSyncApp {
     map_suggestions: Vec<Suggestion>,
     map_busy: bool,
     progress: Option<ProgressResponse>,
+    log_lines: Vec<String>,
+    log_sizes: Rc<Vec<Size<Pixels>>>,
+    log_task: Option<Task<()>>,
+    tray_task: Option<Task<()>>,
     busy: bool,
     status: String,
     confirm: Option<ConfirmAction>,
@@ -306,6 +315,13 @@ impl GithubRepoSyncApp {
                 .expect("tokio runtime"),
         );
         let token_status = TokenStatus::default();
+        let initial_logs = service.log_lines().lines;
+        let initial_log_sizes: Rc<Vec<Size<Pixels>>> = Rc::new(
+            initial_logs
+                .iter()
+                .map(|_| size(px(300.), px(20.)))
+                .collect(),
+        );
         let prefs = load_prefs();
         let focus_handle = cx.focus_handle();
         let path_input = cx.new(|cx| {
@@ -352,6 +368,10 @@ impl GithubRepoSyncApp {
             map_suggestions: Vec::new(),
             map_busy: false,
             progress: None,
+            log_lines: initial_logs,
+            log_sizes: initial_log_sizes,
+            log_task: None,
+            tray_task: None,
             busy: false,
             status: tr("app.status.ready"),
             confirm: None,
@@ -415,6 +435,29 @@ impl GithubRepoSyncApp {
             }
         }));
 
+        let (tray_tx, tray_rx) = tokio::sync::mpsc::unbounded_channel::<TrayAction>();
+        let tray_runtime = app.runtime.clone();
+        tray_runtime.spawn(async move {
+            if let Err(err) = run_tray(tray_tx).await {
+                eprintln!("GithubRepo-sync: bandeja indisponível: {err}");
+            }
+        });
+        app.tray_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut rx = tray_rx;
+            while let Some(action) = rx.recv().await {
+                let _ = this.update_in(cx, |this, window, cx| match action {
+                    TrayAction::Open => {
+                        window.activate_window();
+                        this.status = tr("app.status.ready");
+                        cx.notify();
+                    }
+                    TrayAction::Quit => {
+                        cx.quit();
+                    }
+                });
+            }
+        }));
+
         let service = app.service.clone();
         let runtime = app.runtime.clone();
         app.task = Some(cx.spawn(async move |this, cx| {
@@ -456,6 +499,57 @@ impl GithubRepoSyncApp {
             filter: self.filter.as_str().to_string(),
         };
         let _ = save_prefs(&prefs);
+    }
+
+    fn refresh_log(&mut self, cx: &mut Context<Self>) {
+        let lines = self.service.log_lines().lines;
+        self.log_lines = lines;
+        self.log_sizes = Rc::new(
+            self.log_lines
+                .iter()
+                .map(|_| size(px(300.), px(20.)))
+                .collect(),
+        );
+        cx.notify();
+    }
+
+    fn start_log_polling(&mut self, cx: &mut Context<Self>) {
+        self.log_task = None;
+        self.refresh_log(cx);
+        let service = self.service.clone();
+        let runtime = self.runtime.clone();
+        self.log_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let service = service.clone();
+                let result = runtime
+                    .spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(8)).await;
+                        service.log_lines()
+                    })
+                    .await;
+                let keep = this
+                    .update(cx, |this, cx| {
+                        if !should_poll_log(this.view == AppView::Activity) {
+                            return false;
+                        }
+                        if let Ok(lines) = result {
+                            this.log_lines = lines.lines;
+                            this.log_sizes = Rc::new(
+                                this.log_lines
+                                    .iter()
+                                    .map(|_| size(px(300.), px(20.)))
+                                    .collect(),
+                            );
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    break;
+                }
+            }
+        }));
     }
 
     fn on_scan_shortcut(&mut self, _: &ScanShortcut, window: &mut Window, cx: &mut Context<Self>) {
@@ -1029,6 +1123,11 @@ impl GithubRepoSyncApp {
             };
             button.on_click(cx.listener(move |this, _, _, cx| {
                 this.view = view;
+                if view == AppView::Activity {
+                    this.start_log_polling(cx);
+                } else {
+                    this.log_task = None;
+                }
                 cx.notify();
             }))
         };
@@ -1590,17 +1689,51 @@ impl GithubRepoSyncApp {
     }
 
     fn render_activity(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let lines = self.service.log_lines().lines;
-        let mut log = v_flex().gap_1().w_full();
-        if lines.is_empty() {
-            log = log.child(
-                Label::new(tr("app.activity.empty")).text_color(cx.theme().muted_foreground),
-            );
+        let body = if self.log_lines.is_empty() {
+            v_flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .child(Label::new(tr("app.activity.empty")).text_color(cx.theme().muted_foreground))
+                .into_any_element()
         } else {
-            for line in lines {
-                log = log.child(Label::new(line).text_xs().text_color(cx.theme().foreground));
-            }
-        }
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().group_box)
+                .child(
+                    v_virtual_list(
+                        cx.entity().clone(),
+                        "activity-log",
+                        self.log_sizes.clone(),
+                        |this, visible_range, _, cx| {
+                            visible_range
+                                .map(|ix| {
+                                    let line = this.log_lines.get(ix).cloned().unwrap_or_default();
+                                    div()
+                                        .w_full()
+                                        .h(px(20.))
+                                        .px_2()
+                                        .flex()
+                                        .items_center()
+                                        .child(
+                                            Label::new(line)
+                                                .text_xs()
+                                                .text_color(cx.theme().foreground),
+                                        )
+                                        .into_any_element()
+                                })
+                                .collect::<Vec<_>>()
+                        },
+                    )
+                    .size_full(),
+                )
+                .into_any_element()
+        };
         v_flex()
             .flex_1()
             .min_h_0()
@@ -1610,7 +1743,7 @@ impl GithubRepoSyncApp {
                 h_flex()
                     .items_center()
                     .justify_between()
-                    .child(Label::new(tr("app.nav.activity")).text_lg())
+                    .child(Label::new(tr("app.activity.title")).text_lg())
                     .child(
                         Button::new("refresh-log")
                             .ghost()
@@ -1618,22 +1751,10 @@ impl GithubRepoSyncApp {
                             .label(tr("app.actions.refresh"))
                             .accessibility_id("refresh-log")
                             .accessibility_label(tr("app.actions.refresh"))
-                            .on_click(cx.listener(|_this, _, _, cx| cx.notify())),
+                            .on_click(cx.listener(|this, _, _, cx| this.refresh_log(cx))),
                     ),
             )
-            .child(
-                div()
-                    .id("activity-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .p_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().group_box)
-                    .child(log),
-            )
+            .child(body)
     }
 
     fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1832,6 +1953,13 @@ impl Render for GithubRepoSyncApp {
 }
 
 fn main() {
+    let _instance = match SingleInstance::acquire_default() {
+        Ok(guard) => guard,
+        Err(_) => {
+            eprintln!("GithubRepo-sync: já está em execução.");
+            return;
+        }
+    };
     application().with_assets(assets::Assets).run(|cx| {
         rust_i18n::extend!(gpui_component);
         gpui_component::set_locale("pt-BR");
