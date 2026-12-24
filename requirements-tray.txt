@@ -2,4 +2,4 @@
 -r requirements.txt
 pystray==0.19.5
 pillow==12.3.0
-PyGObject==3.58.1
+PyGObject==3.58.2
