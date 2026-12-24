@@ -41,7 +41,8 @@ cd GithubRepo-sync
 
 # 2. Ambiente
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt        # terminal/web
+# pip install -r requirements-tray.txt # + ícone na bandeja (Linux)
 
 # 3. Token (opcional, mas recomendado: 60 → 5000 checks/hora)
 cp .env.example .env
@@ -139,7 +140,9 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 ├── githubreposync.sh       # lançador auto-reparável (cria/repara .venv e abre o tray)
 ├── reporefresh.sh          # alias legado de compatibilidade
 ├── pyproject.toml          # metadados + lint (ruff) + pytest
-└── requirements.txt
+├── requirements.txt        # runtime (API + web)
+├── requirements-tray.txt   # ícone na bandeja (Linux)
+└── requirements-dev.txt    # testes + lint
 ```
 
 Por pasta escaneada, o mapeamento fica em `<pasta>/repos.json` e o estado em

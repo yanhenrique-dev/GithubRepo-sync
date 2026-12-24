@@ -7,7 +7,7 @@ puro, sem build, sem banco e com foco em integridade dos arquivos locais.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 
 .venv/bin/python -m pytest tests/ -q
 node --test tests/js/*.test.mjs

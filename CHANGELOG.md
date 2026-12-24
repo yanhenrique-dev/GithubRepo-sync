@@ -14,6 +14,8 @@ versões seguem [SemVer](https://semver.org/lang/pt-BR/).
   `REPOREFRESH_PORT`, alias `reporefresh.sh` e substituição do atalho da bandeja.
 - Documentação reorganizada em `docs/` (ARCHITECTURE, CONTRACT, STYLEGUIDE e arquivo histórico),
   README reescrito, adicionados CONTRIBUTING, SECURITY, templates de issue/PR e Dependabot.
+- Dependências separadas em `requirements.txt` (runtime), `requirements-tray.txt` (bandeja)
+  e `requirements-dev.txt` (testes/lint), mantendo o CI livre de bibliotecas gráficas.
 
 ### Corrigido
 - **Segurança do modo remoto:** `GHREPOSYNC_ALLOW_REMOTE=1` agora exige segredo

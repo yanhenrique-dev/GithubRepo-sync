@@ -62,7 +62,7 @@ preparar_venv() {
     "$VENV" -m ensurepip --upgrade >/dev/null 2>&1 || true
   fi
   "$VENV" -m pip install --quiet --upgrade pip >/dev/null 2>&1 || true
-  "$VENV" -m pip install --quiet -r "$DIR/requirements.txt"
+  "$VENV" -m pip install --quiet -r "$DIR/requirements-tray.txt"
 }
 
 if ! venv_saudavel; then

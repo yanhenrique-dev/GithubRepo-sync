@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import os
 
-import gi
+import gi  # type: ignore[reportMissingImports]
 
 gi.require_version("Gio", "2.0")
 gi.require_version("GLib", "2.0")
-from gi.repository import Gio, GLib  # type: ignore[reportAttributeAccessIssue]  # noqa: E402
+from gi.repository import Gio, GLib  # type: ignore[reportAttributeAccessIssue, reportMissingImports]  # noqa: E402
 
 SNI_IFACE = "org.kde.StatusNotifierItem"
 MENU_IFACE = "com.canonical.dbusmenu"
