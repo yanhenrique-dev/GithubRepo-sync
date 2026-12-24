@@ -13,6 +13,7 @@ skills-lock.json
 .pytest_cache/
 .ruff_cache/
 .coverage
+/target/
 *.corrupt-*
 .ghreposync-journal-*.json
 **/state.json.bak

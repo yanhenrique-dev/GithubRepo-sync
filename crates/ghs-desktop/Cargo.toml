@@ -1,0 +1,17 @@
+[package]
+name = "ghs-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "githubreposync"
+path = "src/main.rs"
+
+[features]
+default = []
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+gpui-kit = "=1.1.0"
