@@ -2,7 +2,7 @@
 -r requirements.txt
 pytest==9.1.1
 pytest-cov==7.1.0
-ruff==0.16.8
+ruff==0.17.8
 pyright==1.1.414
 # Tipos usados pelo tray.py (sem PyGObject: no CI o sistema não tem os headers)
 pystray==0.19.5
