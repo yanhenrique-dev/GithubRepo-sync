@@ -1,0 +1,26 @@
+[package]
+name = "ghs-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "githubreposync"
+path = "src/main.rs"
+
+[features]
+default = []
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+gpui-kit = "=1.1.0"
+ghs-adapters = { path = "../ghs-adapters" }
+ghs-application = { path = "../ghs-application" }
+ghs-domain = { path = "../ghs-domain" }
+ghs-platform = { path = "../ghs-platform" }
+rust-i18n = "4.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }

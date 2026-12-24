@@ -1,0 +1,109 @@
+name: release
+permissions:
+  contents: read
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang libfontconfig-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev \
+            libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1 dpkg
+      - run: |
+          cargo build --release -p ghs-desktop -p ghs-server
+          packaging/linux/package.sh
+      - run: |
+          cd dist
+          rm -f SHA256SUMS.txt
+          sha256sum githubreposync-*.tar.gz githubreposync_*.deb > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: |
+            dist/githubreposync-*.tar.gz
+            dist/githubreposync_*.deb
+            dist/SHA256SUMS.txt
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          cargo build --release -p ghs-desktop -p ghs-server
+          packaging/macos/package.sh
+      - run: |
+          cd dist
+          rm -f SHA256SUMS.txt
+          shasum -a 256 githubreposync-*-macos-*.tar.gz githubreposync-*-macos-*.dmg > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist/githubreposync-*-macos-*.tar.gz
+            dist/githubreposync-*-macos-*.dmg
+            dist/SHA256SUMS.txt
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: choco install innosetup -y --no-progress
+      - run: cargo build --release -p ghs-desktop -p ghs-server
+      - shell: pwsh
+        run: ./packaging/windows/package.ps1
+      - shell: pwsh
+        run: |
+          $files = Get-ChildItem dist -File | Where-Object {
+            $_.Name -like "githubreposync-*-windows-*"
+          }
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($f.Name)"
+          }
+          $lines | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: |
+            dist/githubreposync-*-windows-*.zip
+            dist/githubreposync-*-windows-*-setup.exe
+            dist/SHA256SUMS.txt
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - run: |
+          mkdir -p dist
+          find artifacts -type f \( -name 'githubreposync-*' -o -name 'githubreposync_*' \) -exec cp {} dist/ \;
+          find artifacts -name SHA256SUMS.txt -exec cat {} + | sort > dist/SHA256SUMS.txt
+          ls -lh dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* \
+              --draft --title "GithubRepo-sync ${GITHUB_REF_NAME}" --generate-notes
+          fi

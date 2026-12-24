@@ -1,0 +1,307 @@
+_version: 2
+app:
+  brand:
+    pt-BR: GithubRepo-sync
+    en: GithubRepo-sync
+  nav:
+    library:
+      pt-BR: Biblioteca
+      en: Library
+    activity:
+      pt-BR: Atividade
+      en: Activity
+    settings:
+      pt-BR: Preferências
+      en: Preferences
+  theme:
+    light:
+      pt-BR: Claro
+      en: Light
+    dark:
+      pt-BR: Escuro
+      en: Dark
+  path:
+    placeholder:
+      pt-BR: "Cole o caminho da pasta de repositórios…"
+      en: "Paste the repositories folder path…"
+  search:
+    placeholder:
+      pt-BR: "Buscar por nome, dono ou repo…"
+      en: "Search by name, owner or repo…"
+  actions:
+    scan:
+      pt-BR: Escanear
+      en: Scan
+    check:
+      pt-BR: Checar
+      en: Check
+    update:
+      pt-BR: Atualizar
+      en: Update
+    rollback:
+      pt-BR: Reverter
+      en: Rollback
+    map:
+      pt-BR: Mapear
+      en: Map
+    close_map:
+      pt-BR: Fechar mapa
+      en: Close map
+    confirm:
+      pt-BR: Confirmar
+      en: Confirm
+    cancel:
+      pt-BR: Cancelar
+      en: Cancel
+    save:
+      pt-BR: Salvar
+      en: Save
+    remove:
+      pt-BR: Remover
+      en: Remove
+    refresh:
+      pt-BR: Atualizar
+      en: Refresh
+    clear_filter:
+      pt-BR: Limpar filtro
+      en: Clear filter
+    search_suggestions:
+      pt-BR: Buscar sugestões
+      en: Search suggestions
+    searching:
+      pt-BR: "Buscando sugestões…"
+      en: "Searching suggestions…"
+    save_map:
+      pt-BR: Salvar mapeamento
+      en: Save mapping
+  filter:
+    all:
+      pt-BR: Todos
+      en: All
+    behind:
+      pt-BR: Atualizar
+      en: Behind
+    ready:
+      pt-BR: Em dia
+      en: Up to date
+    review:
+      pt-BR: Revisar
+      en: Review
+  library:
+    empty_title:
+      pt-BR: Nenhum repositório escaneado ainda.
+      en: No repositories scanned yet.
+    empty_body:
+      pt-BR: Informe a pasta acima e clique em Escanear.
+      en: Enter the folder above and click Scan.
+    no_match_title:
+      pt-BR: Nenhum repositório corresponde ao filtro.
+      en: No repository matches the filter.
+    review_title:
+      pt-BR: Para revisar
+      en: Needs review
+  map:
+    url_placeholder:
+      pt-BR: "https://github.com/owner/repo"
+      en: "https://github.com/owner/repo"
+    branch_placeholder:
+      pt-BR: "branch (opcional)"
+      en: "branch (optional)"
+    suggestions_title:
+      pt-BR: Sugestões do GitHub
+      en: GitHub suggestions
+  progress:
+    downloading:
+      pt-BR: Baixando
+      en: Downloading
+  status:
+    ready:
+      pt-BR: Pronto.
+      en: Ready.
+    working:
+      pt-BR: "Trabalhando…"
+      en: "Working…"
+    scanning:
+      pt-BR: "Escaneando…"
+      en: "Scanning…"
+    checking:
+      pt-BR: "Checando GitHub…"
+      en: "Checking GitHub…"
+    updating:
+      pt-BR: Atualizando
+      en: Updating
+    rolling_back:
+      pt-BR: Revertendo
+      en: Rolling back
+    saving_map:
+      pt-BR: Salvando mapeamento de
+      en: Saving mapping for
+    cancelled:
+      pt-BR: Tarefa cancelada
+      en: Task cancelled
+    scan_done:
+      pt-BR: Scan concluído
+      en: Scan complete
+    check_done:
+      pt-BR: Check concluído
+      en: Check complete
+    token_saved:
+      pt-BR: Token salvo em .env local.
+      en: Token saved to local .env.
+    token_removed:
+      pt-BR: Token removido do .env local.
+      en: Token removed from local .env.
+    update_done:
+      pt-BR: atualizado
+      en: updated
+    rollback_done:
+      pt-BR: revertido para o backup.
+      en: restored from backup.
+    map_saved:
+      pt-BR: mapeado para GitHub.
+      en: mapped to GitHub.
+    download_done:
+      pt-BR: Download de
+      en: Download of
+    download_done_suffix:
+      pt-BR: concluído.
+      en: complete.
+    download_failed:
+      pt-BR: Download de
+      en: Download of
+    download_failed_suffix:
+      pt-BR: falhou.
+      en: failed.
+    path_required:
+      pt-BR: Informe o caminho da pasta.
+      en: Enter the folder path.
+    scan_first:
+      pt-BR: Escaneie uma pasta primeiro.
+      en: Scan a folder first.
+    url_required:
+      pt-BR: Informe a URL do GitHub.
+      en: Enter the GitHub URL.
+    token_required:
+      pt-BR: Cole um token antes de salvar.
+      en: Paste a token before saving.
+    items_suffix:
+      pt-BR: repositório(s) em
+      en: repository(ies) in
+  table:
+    repo:
+      pt-BR: Repositório
+      en: Repository
+    status:
+      pt-BR: Estado
+      en: Status
+    branch:
+      pt-BR: Branch
+      en: Branch
+    local:
+      pt-BR: Local
+      en: Local
+    remote:
+      pt-BR: Remoto
+      en: Remote
+    actions:
+      pt-BR: Ações
+      en: Actions
+    accessibility:
+      pt-BR: Repositórios
+      en: Repositories
+  status_kind:
+    error:
+      pt-BR: Erro
+      en: Error
+    unmapped:
+      pt-BR: Sem dono
+      en: Unmapped
+    behind:
+      pt-BR: Atualizar
+      en: Behind
+    ready:
+      pt-BR: Em dia
+      en: Up to date
+    pending:
+      pt-BR: Aguardando check
+      en: Waiting for check
+  status_detail:
+    unmapped:
+      pt-BR: Mapear repositório
+      en: Map repository
+    behind:
+      pt-BR: Commit remoto diferente
+      en: Remote commit differs
+    ready:
+      pt-BR: Commit verificado
+      en: Verified commit
+    pending:
+      pt-BR: Comparar com GitHub
+      en: Compare with GitHub
+    error:
+      pt-BR: Revisar atividade
+      en: Review activity
+  settings:
+    title:
+      pt-BR: Preferências
+      en: Preferences
+    auto_title:
+      pt-BR: Detecção automática
+      en: Automatic detection
+    auto_body:
+      pt-BR: Escanear e checar ao iniciar um scan.
+      en: Scan and check when a scan starts.
+    mode_title:
+      pt-BR: Modo somente ZIP
+      en: ZIP-only mode
+    backup_title:
+      pt-BR: Backup antes de trocar
+      en: Backup before swapping
+    shortcuts_title:
+      pt-BR: Atalhos de teclado (E/C)
+      en: Keyboard shortcuts (E/C)
+    github_title:
+      pt-BR: Conexão com o GitHub
+      en: GitHub connection
+    token_configured:
+      pt-BR: Token configurado
+      en: Token configured
+    no_token:
+      pt-BR: Sem token (60/h)
+      en: No token (60/h)
+    token_hint:
+      pt-BR: Cole um token só-leitura; ele fica no .env local desta máquina.
+      en: Paste a read-only token; it stays in this machine's local .env.
+    token_placeholder:
+      pt-BR: "ghp_… ou github_pat_…"
+      en: "ghp_… or github_pat_…"
+  activity:
+    title:
+      pt-BR: Atividade
+      en: Activity
+    empty:
+      pt-BR: Sem atividade ainda.
+      en: No activity yet.
+  confirm:
+    update_title:
+      pt-BR: Confirmar atualização de
+      en: Confirm update of
+    rollback_title:
+      pt-BR: Confirmar reversão de
+      en: Confirm rollback of
+    backup_on:
+      pt-BR: Backup .bak será criado para permitir reversão.
+      en: A .bak backup will be created to allow rollback.
+    backup_off:
+      pt-BR: "Backup desligado: sem reversão após atualizar."
+      en: "Backup disabled: no rollback after updating."
+    rollback_detail:
+      pt-BR: O conteúdo atual será trocado pelo backup mais antigo.
+      en: Current content will be replaced by the oldest backup.
+  shortcuts:
+    scan:
+      pt-BR: Escanear (E)
+      en: Scan (E)
+    check:
+      pt-BR: Checar (C)
+      en: Check (C)

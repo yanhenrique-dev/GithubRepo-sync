@@ -1,7 +1,9 @@
 # Plano de reescrita — GithubRepo-sync em Rust + GPUI Kit 1.1.0
 
-> **Status:** proposta de migração, sem código de produção alterado ainda.
-> **Data:** 2026-12-23 · **Versão alvo:** GithubRepo-sync 2.0.0
+> **Status:** concluído na v2.0.0 — backend/servidor/desktop Rust, dual-run
+> Python × Rust, empacotamento Linux/macOS/Windows e cutover em `master` com
+> tag `v2.0.0` (código Python/JS da v1.0.1 preservado como legado compatível).
+> **Data:** 2026-12-23 · **Versão:** GithubRepo-sync 2.0.0
 > **Premissa de nomenclatura:** "Rush" neste documento significa **Rust** — o
 > GPUI Kit 1.1.0 é uma biblioteca Rust e o pedido combina frontend GPUI Kit
 > com backend completo em Rust. Se "Rush" for outra coisa, este plano precisa

@@ -1,0 +1,45 @@
+name: rust
+permissions:
+  contents: read
+on:
+  push:
+    branches: [rewrite/rust-gpui]
+  pull_request:
+    branches: [master]
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy -p ghs-domain -p ghs-application -p ghs-adapters -p ghs-platform -p ghs-server --all-targets -- -D warnings
+      - run: cargo test -p ghs-domain -p ghs-application -p ghs-adapters -p ghs-platform -p ghs-server
+      - run: cargo build -p ghs-server
+      - run: python scripts/dual_run/dual_run.py
+
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ clang libfontconfig-dev libwayland-dev \
+            libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev \
+            libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1
+      - run: cargo check -p ghs-desktop
+      - run: cargo clippy -p ghs-desktop --all-targets -- -D warnings
+      - run: cargo build -p ghs-desktop
+      - run: packaging/linux/package.sh target/debug/githubreposync
