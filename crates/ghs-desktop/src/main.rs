@@ -20,8 +20,9 @@ use ghs_adapters::updater::FsArtifactUpdater;
 use ghs_application::ports::SettingsStore;
 use ghs_application::{AppService, LogBus, ProgressBus};
 use ghs_desktop::model::{
-    Filter, StatusKind, compute_counts, format_size, review_rows, short_sha, shortcut_allowed,
-    should_poll_log, status_detail, status_kind, suggestion_query, visible_rows,
+    Filter, StatusKind, TokenTone, artifact_label, compute_counts, format_last_check, format_size,
+    latest_check, pending_update_names, review_rows, short_sha, shortcut_allowed, should_poll_log,
+    status_detail, status_kind, suggestion_query, token_badge, visible_rows,
 };
 use ghs_desktop::prefs::{UiPrefs, load_prefs, save_prefs};
 use ghs_desktop::tr;
@@ -31,7 +32,7 @@ use ghs_platform::tray::{TrayAction, run_tray};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component as gpui_component;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, WindowExt as _,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     label::Label,
@@ -47,6 +48,186 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 
 gpui_kit::actions!(ghs, [ScanShortcut, CheckShortcut]);
+
+/// Paleta v1 (docs/STYLEGUIDE.md) aplicada sobre o tema do GPUI Kit.
+#[derive(Clone, Copy)]
+struct Palette {
+    background: Hsla,
+    sunken: Hsla,
+    surface1: Hsla,
+    surface2: Hsla,
+    surface3: Hsla,
+    text1: Hsla,
+    text2: Hsla,
+    text3: Hsla,
+    border: Hsla,
+    border_subtle: Hsla,
+    accent: Hsla,
+    focus: Hsla,
+    success_bg: Hsla,
+    success_fg: Hsla,
+    success_border: Hsla,
+    warning_bg: Hsla,
+    warning_fg: Hsla,
+    warning_border: Hsla,
+    danger_bg: Hsla,
+    danger_fg: Hsla,
+    info_bg: Hsla,
+    info_fg: Hsla,
+    info_border: Hsla,
+    hover: Hsla,
+}
+
+fn color(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+fn color_alpha(hex: u32) -> Hsla {
+    rgba(hex).into()
+}
+
+impl Palette {
+    fn new(dark: bool) -> Self {
+        if dark {
+            Self {
+                background: color(0x161616),
+                sunken: color(0x080808),
+                surface1: color(0x242424),
+                surface2: color(0x2e2e2e),
+                surface3: color(0x3a3a3a),
+                text1: color(0xfafafa),
+                text2: color(0xaeaeae),
+                text3: color(0x999999),
+                border: color_alpha(0xffffff1a),
+                border_subtle: color_alpha(0xffffff14),
+                accent: color(0x3b5cf6),
+                focus: color(0xc3d4fd),
+                success_bg: color(0x14361d),
+                success_fg: color(0x6bd586),
+                success_border: color_alpha(0x6bd58647),
+                warning_bg: color(0x4b4025),
+                warning_fg: color(0xf2cf76),
+                warning_border: color_alpha(0xf2cf7647),
+                danger_bg: color(0x461516),
+                danger_fg: color(0xf17471),
+                info_bg: color(0x1b2852),
+                info_fg: color(0x7698fd),
+                info_border: color_alpha(0x7698fd47),
+                hover: color_alpha(0xffffff0f),
+            }
+        } else {
+            Self {
+                background: color(0xffffff),
+                sunken: color(0xfafafa),
+                surface1: color(0xfafafa),
+                surface2: color(0xf2f2f2),
+                surface3: color(0xeeeeee),
+                text1: color(0x161616),
+                text2: color(0x5c5c5c),
+                text3: color(0x6b6b6b),
+                border: color_alpha(0x0000001a),
+                border_subtle: color_alpha(0x00000014),
+                accent: color(0x3b5cf6),
+                focus: color(0x3250df),
+                success_bg: color(0xe7f9ea),
+                success_fg: color(0x1d783c),
+                success_border: color_alpha(0x1d783c3d),
+                warning_bg: color(0xfefaec),
+                warning_fg: color(0x68552b),
+                warning_border: color_alpha(0x68552b3d),
+                danger_bg: color(0xfceceb),
+                danger_fg: color(0xb82d35),
+                info_bg: color(0xecf1fe),
+                info_fg: color(0x2c47c8),
+                info_border: color_alpha(0x2c47c83d),
+                hover: color_alpha(0x0000000a),
+            }
+        }
+    }
+
+    fn apply(self, cx: &mut App) {
+        gpui_component::Theme::update(cx, |theme| {
+            theme.colors.background = self.background;
+            theme.colors.foreground = self.text1;
+            theme.colors.muted_foreground = self.text2;
+            theme.colors.border = self.border;
+            theme.colors.group_box = self.surface1;
+            theme.colors.group_box_foreground = self.text1;
+            theme.colors.muted = self.surface2;
+            theme.colors.secondary = self.surface2;
+            theme.colors.secondary_hover = self.surface3;
+            theme.colors.secondary_active = self.surface3;
+            theme.colors.secondary_foreground = self.text1;
+            theme.colors.accent = self.hover;
+            theme.colors.accent_foreground = self.text1;
+            theme.colors.primary = self.accent;
+            theme.colors.primary_foreground = color(0xffffff);
+            theme.colors.primary_hover = color(0x4c6cff);
+            theme.colors.primary_active = color(0x2f4ed1);
+            theme.colors.ring = self.focus;
+            theme.colors.danger = self.danger_bg;
+            theme.colors.danger_foreground = self.danger_fg;
+            theme.colors.success = self.success_bg;
+            theme.colors.success_foreground = self.success_fg;
+            theme.colors.warning = self.warning_bg;
+            theme.colors.warning_foreground = self.warning_fg;
+            theme.colors.info = self.info_bg;
+            theme.colors.info_foreground = self.info_fg;
+            theme.colors.table = self.surface1;
+            theme.colors.table_head = self.surface1;
+            theme.colors.table_head_foreground = self.text2;
+            theme.colors.table_row_border = self.border_subtle;
+            theme.colors.table_hover = self.surface2;
+            theme.colors.table_even = self.surface1;
+            theme.colors.switch = self.surface3;
+            theme.radius = px(6.);
+            theme.radius_lg = px(12.);
+        });
+    }
+
+    fn tone_colors(self, tone: NoticeTone) -> (Hsla, Hsla) {
+        match tone {
+            NoticeTone::Neutral => (self.text2, self.surface1),
+            NoticeTone::Info => (self.info_fg, self.info_bg),
+            NoticeTone::Success => (self.success_fg, self.success_bg),
+            NoticeTone::Warning => (self.warning_fg, self.warning_bg),
+            NoticeTone::Danger => (self.danger_fg, self.danger_bg),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NoticeTone {
+    Neutral,
+    Info,
+    Success,
+    Warning,
+    Danger,
+}
+
+#[derive(Clone, Copy)]
+enum StatTarget {
+    Filter(Filter),
+    Review,
+}
+
+struct StatSpec {
+    id: &'static str,
+    label: String,
+    value: usize,
+    hint: String,
+    value_fg: Hsla,
+    border: Hsla,
+    active: bool,
+    target: StatTarget,
+}
+
+const WHITE: Hsla = Hsla {
+    h: 0.,
+    s: 0.,
+    l: 1.,
+    a: 1.,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AppView {
@@ -66,6 +247,7 @@ enum TableAction {
     Update(String),
     Rollback(String),
     Map(String),
+    Check,
 }
 
 struct LibraryTableDelegate {
@@ -82,13 +264,14 @@ impl LibraryTableDelegate {
             checked: HashMap::new(),
             columns: vec![
                 Column::new("repo", tr("app.table.repo"))
-                    .width(230.)
+                    .width(260.)
                     .sortable(),
-                Column::new("status", tr("app.table.status")).width(140.),
                 Column::new("branch", tr("app.table.branch")).width(110.),
+                Column::new("artifact", tr("app.table.artifact")).width(110.),
                 Column::new("local", tr("app.table.local")).width(85.),
                 Column::new("remote", tr("app.table.remote")).width(85.),
-                Column::new("actions", tr("app.table.actions")).width(250.),
+                Column::new("status", tr("app.table.status")).width(160.),
+                Column::new("actions", tr("app.table.actions")).width(150.),
             ],
             actions,
         }
@@ -134,13 +317,66 @@ impl TableDelegate for LibraryTableDelegate {
                         .clone()
                         .unwrap_or_else(|| "sem vínculo".to_string()),
                 };
-                v_flex()
-                    .gap_1()
-                    .child(Label::new(item.name.clone()))
-                    .child(Label::new(sub).text_xs().text_color(theme.muted_foreground))
+                let initials: String = item
+                    .name
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .take(2)
+                    .collect::<String>()
+                    .to_uppercase();
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .size(px(24.))
+                            .rounded_full()
+                            .bg(theme.secondary)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Label::new(if initials.is_empty() {
+                                    "R".to_string()
+                                } else {
+                                    initials
+                                })
+                                .text_size(px(10.))
+                                .text_color(theme.muted_foreground),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_1()
+                            .min_w_0()
+                            .child(Label::new(item.name.clone()).text_size(px(13.)))
+                            .child(
+                                Label::new(sub)
+                                    .text_size(px(11.))
+                                    .text_color(theme.muted_foreground),
+                            ),
+                    )
                     .into_any_element()
             }
-            1 => {
+            1 => Tag::secondary()
+                .small()
+                .child(item.branch.clone())
+                .into_any_element(),
+            2 => Label::new(artifact_label(&item))
+                .text_size(px(11.))
+                .text_color(theme.muted_foreground)
+                .into_any_element(),
+            3 => Label::new(short_sha(item.local_sha.as_deref()))
+                .text_size(px(11.))
+                .text_color(theme.muted_foreground)
+                .into_any_element(),
+            4 => Label::new(short_sha(
+                checked.as_ref().and_then(|c| c.remote_sha.as_deref()),
+            ))
+            .text_size(px(11.))
+            .text_color(theme.muted_foreground)
+            .into_any_element(),
+            5 => {
                 let kind = status_kind(&item, checked.as_ref());
                 let detail = status_detail(&item, checked.as_ref());
                 let tag = match kind {
@@ -152,24 +388,16 @@ impl TableDelegate for LibraryTableDelegate {
                 };
                 v_flex()
                     .gap_1()
+                    .items_start()
                     .child(tag)
                     .child(
                         Label::new(detail)
-                            .text_xs()
+                            .text_size(px(11.))
                             .text_color(theme.muted_foreground),
                     )
                     .into_any_element()
             }
-            2 => Label::new(item.branch.clone()).text_xs().into_any_element(),
-            3 => Label::new(short_sha(item.local_sha.as_deref()))
-                .text_xs()
-                .into_any_element(),
-            4 => Label::new(short_sha(
-                checked.as_ref().and_then(|c| c.remote_sha.as_deref()),
-            ))
-            .text_xs()
-            .into_any_element(),
-            5 => {
+            6 => {
                 let sender = self.actions.clone();
                 let can_rollback = checked
                     .as_ref()
@@ -191,38 +419,55 @@ impl TableDelegate for LibraryTableDelegate {
                 }
                 let name_update = item.name.clone();
                 let name_rollback = item.name.clone();
-                let mut actions = h_flex().gap_1().items_center();
+                let sender_check = sender.clone();
                 let sender_update = sender.clone();
+                let sender_rollback = sender;
+                let behind = checked.as_ref().is_some_and(|c| c.behind == Some(true));
+                let mut actions = h_flex().gap_1().items_center();
                 actions = actions.child(
-                    Button::new(format!("row-update-{}", item.name))
-                        .primary()
+                    Button::new(format!("row-check-{}", item.name))
+                        .ghost()
                         .small()
-                        .label(tr("app.actions.update"))
-                        .accessibility_id(format!("row-update-{}", item.name))
-                        .accessibility_label(format!("{} {}", tr("app.actions.update"), item.name))
+                        .icon(IconName::RefreshCw)
+                        .tooltip(tr("app.library.check_now"))
+                        .accessibility_id(format!("row-check-{}", item.name))
+                        .accessibility_label(format!("{} {}", tr("app.actions.check"), item.name))
                         .on_click(move |_, _, _| {
-                            let _ = sender_update.send(TableAction::Update(name_update.clone()));
+                            let _ = sender_check.send(TableAction::Check);
                         }),
                 );
-                if can_rollback {
-                    let sender_rollback = sender;
-                    actions = actions.child(
-                        Button::new(format!("row-rollback-{}", item.name))
-                            .warning()
-                            .small()
-                            .label(tr("app.actions.rollback"))
-                            .accessibility_id(format!("row-rollback-{}", item.name))
-                            .accessibility_label(format!(
-                                "{} {}",
-                                tr("app.actions.rollback"),
-                                item.name
-                            ))
-                            .on_click(move |_, _, _| {
-                                let _ = sender_rollback
-                                    .send(TableAction::Rollback(name_rollback.clone()));
-                            }),
-                    );
-                }
+                let update_button = Button::new(format!("row-update-{}", item.name))
+                    .small()
+                    .icon(IconName::ArrowDown)
+                    .tooltip(tr("app.actions.update"))
+                    .accessibility_id(format!("row-update-{}", item.name))
+                    .accessibility_label(format!("{} {}", tr("app.actions.update"), item.name))
+                    .on_click(move |_, _, _| {
+                        let _ = sender_update.send(TableAction::Update(name_update.clone()));
+                    });
+                actions = actions.child(if behind {
+                    update_button.primary()
+                } else {
+                    update_button.ghost()
+                });
+                actions = actions.child(
+                    Button::new(format!("row-rollback-{}", item.name))
+                        .ghost()
+                        .small()
+                        .icon(IconName::Undo2)
+                        .disabled(!can_rollback)
+                        .tooltip(tr("app.actions.rollback"))
+                        .accessibility_id(format!("row-rollback-{}", item.name))
+                        .accessibility_label(format!(
+                            "{} {}",
+                            tr("app.actions.rollback"),
+                            item.name
+                        ))
+                        .on_click(move |_, _, _| {
+                            let _ =
+                                sender_rollback.send(TableAction::Rollback(name_rollback.clone()));
+                        }),
+                );
                 actions.into_any_element()
             }
             _ => div().into_any_element(),
@@ -234,16 +479,71 @@ impl TableDelegate for LibraryTableDelegate {
         let checked = self.checked.get(&item.name);
         let text = match col_ix {
             0 => item.name.clone(),
-            1 => status_kind(item, checked).label().to_string(),
-            2 => item.branch.clone(),
+            1 => item.branch.clone(),
+            2 => artifact_label(item),
             3 => short_sha(item.local_sha.as_deref()),
             4 => short_sha(checked.and_then(|c| c.remote_sha.as_deref())),
+            5 => status_kind(item, checked).label(),
             _ => String::new(),
         };
         Some(text.into())
     }
 }
 
+fn page_header(
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    p: Palette,
+) -> Div {
+    v_flex()
+        .gap_1()
+        .pt_1()
+        .child(Label::new(title).text_size(px(15.)).text_color(p.text1))
+        .child(
+            Label::new(description)
+                .text_size(px(13.))
+                .text_color(p.text2)
+                .whitespace_normal(),
+        )
+}
+
+fn section_heading(title: impl Into<SharedString>, action: impl IntoElement, p: Palette) -> Div {
+    h_flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(Label::new(title).text_size(px(15.)).text_color(p.text1))
+        .child(action)
+}
+
+fn setting_row(
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    control: impl IntoElement,
+    p: Palette,
+) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_6()
+        .py_3()
+        .border_b(px(1.))
+        .border_color(p.border_subtle)
+        .child(
+            v_flex()
+                .flex_1()
+                .gap_1()
+                .child(Label::new(title).text_size(px(13.)).text_color(p.text1))
+                .child(
+                    Label::new(body)
+                        .text_size(px(12.))
+                        .text_color(p.text2)
+                        .whitespace_normal(),
+                ),
+        )
+        .child(h_flex().flex_none().items_center().gap_2().child(control))
+}
 struct GithubRepoSyncApp {
     service: Arc<AppService>,
     runtime: Arc<tokio::runtime::Runtime>,
@@ -275,6 +575,7 @@ struct GithubRepoSyncApp {
     tray_task: Option<Task<()>>,
     busy: bool,
     status: String,
+    status_tone: NoticeTone,
     confirm: Option<ConfirmAction>,
     table_state: Entity<TableState<LibraryTableDelegate>>,
     subscriptions: Vec<Subscription>,
@@ -374,6 +675,7 @@ impl GithubRepoSyncApp {
             tray_task: None,
             busy: false,
             status: tr("app.status.ready"),
+            status_tone: NoticeTone::Info,
             confirm: None,
             table_state,
             subscriptions: Vec::new(),
@@ -406,6 +708,7 @@ impl GithubRepoSyncApp {
                         cx.notify();
                     }
                     TableAction::Map(name) => this.open_map(name, window, cx),
+                    TableAction::Check => this.run_check(window, cx),
                 });
             }
         }));
@@ -580,6 +883,12 @@ impl GithubRepoSyncApp {
     ) {
         let message = message.into();
         self.status = message.clone();
+        self.status_tone = match kind {
+            NotificationType::Error => NoticeTone::Danger,
+            NotificationType::Warning => NoticeTone::Warning,
+            NotificationType::Success => NoticeTone::Success,
+            NotificationType::Info => NoticeTone::Info,
+        };
         cx.notify();
         window.push_notification((kind, message), cx);
     }
@@ -645,6 +954,134 @@ impl GithubRepoSyncApp {
         self.sync_table(cx);
     }
 
+    fn refresh_token_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let service = self.service.clone();
+        let runtime = self.runtime.clone();
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = runtime
+                .spawn(async move { service.token_status().await })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Ok(status) = result {
+                    this.token_status = status;
+                    let badge = token_badge(&this.token_status);
+                    if badge.tone == TokenTone::Error {
+                        window
+                            .push_notification((NotificationType::Error, tr(badge.title_key)), cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn focus_path_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.view = AppView::Library;
+        self.log_task = None;
+        let handle = self.path_input.read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    fn run_update_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let names = pending_update_names(&self.rows, &self.checked, self.filter, &self.search);
+        if names.is_empty() {
+            self.show(
+                window,
+                cx,
+                NotificationType::Info,
+                tr("app.status.no_pending"),
+            );
+            return;
+        }
+        let path = self.effective_path(cx);
+        self.busy = true;
+        self.status_tone = NoticeTone::Info;
+        self.status = format!(
+            "{} ({} repos)…",
+            tr("app.library.update_pending"),
+            names.len()
+        );
+        cx.notify();
+        let service = self.service.clone();
+        let runtime = self.runtime.clone();
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = runtime
+                .spawn(async move {
+                    let mut succeeded = 0usize;
+                    let mut failed = 0usize;
+                    let mut last_error = String::new();
+                    for name in &names {
+                        match service.update_artifact(&path, name).await {
+                            Ok(_) => succeeded += 1,
+                            Err(err) => {
+                                failed += 1;
+                                last_error = err.to_string();
+                            }
+                        }
+                    }
+                    let check = service.check(&path).await.ok();
+                    (succeeded, failed, last_error, check)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok((succeeded, failed, last_error, check)) => {
+                        if let Some(check) = check {
+                            let checked = check
+                                .items
+                                .into_iter()
+                                .map(|item| (item.item.name.clone(), item))
+                                .collect();
+                            let rows = this.rows.clone();
+                            this.apply_rows(rows, checked, cx);
+                        }
+                        if failed == 0 {
+                            this.status = format!("{succeeded} {}.", tr("app.status.batch_done"));
+                            this.status_tone = NoticeTone::Success;
+                            window.push_notification(
+                                (
+                                    NotificationType::Success,
+                                    format!("{succeeded} {}.", tr("app.status.batch_done")),
+                                ),
+                                cx,
+                            );
+                        } else {
+                            this.status = format!(
+                                "{succeeded} {}, {failed} {}{}",
+                                tr("app.status.batch_done"),
+                                tr("app.status.batch_failed"),
+                                if last_error.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(": {last_error}")
+                                }
+                            );
+                            this.status_tone = NoticeTone::Warning;
+                            window.push_notification(
+                                (
+                                    NotificationType::Warning,
+                                    format!(
+                                        "{succeeded} {}, {failed} {}.",
+                                        tr("app.status.batch_done"),
+                                        tr("app.status.batch_failed")
+                                    ),
+                                ),
+                                cx,
+                            );
+                        }
+                    }
+                    Err(_) => {
+                        this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
     fn sync_table(&mut self, cx: &mut Context<Self>) {
         let visible = visible_rows(&self.rows, &self.checked, self.filter, &self.search);
         let checked = self.checked.clone();
@@ -667,6 +1104,7 @@ impl GithubRepoSyncApp {
         }
         self.busy = true;
         self.status = tr("app.status.scanning").to_string();
+        self.status_tone = NoticeTone::Info;
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -705,6 +1143,7 @@ impl GithubRepoSyncApp {
                         this.apply_rows(scan.items, checked, cx);
                         this.status =
                             format!("{count} {} {}", tr("app.status.items_suffix"), scan.path);
+                        this.status_tone = NoticeTone::Success;
                         window.push_notification(
                             (
                                 NotificationType::Success,
@@ -716,6 +1155,7 @@ impl GithubRepoSyncApp {
                     Ok(Err(err)) => {
                         let message = err.to_string();
                         this.status = message.clone();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, message), cx);
                     }
                     Err(_) => {
@@ -740,17 +1180,22 @@ impl GithubRepoSyncApp {
         }
         self.busy = true;
         self.status = tr("app.status.checking").to_string();
+        self.status_tone = NoticeTone::Info;
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
-                .spawn(async move { service.check(&path).await })
+                .spawn(async move {
+                    let response = service.check(&path).await?;
+                    let scan = service.scan(&path).await.ok();
+                    Ok::<_, ghs_domain::DomainError>((response, scan))
+                })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
-                    Ok(Ok(response)) => {
+                    Ok(Ok((response, scan))) => {
                         let count = response.items.len();
                         let errors = response.items.iter().filter(|i| i.error.is_some()).count();
                         let checked = response
@@ -758,12 +1203,17 @@ impl GithubRepoSyncApp {
                             .into_iter()
                             .map(|item| (item.item.name.clone(), item))
                             .collect();
-                        let rows = this.rows.clone();
+                        let rows = scan.map(|s| s.items).unwrap_or_else(|| this.rows.clone());
                         this.apply_rows(rows, checked, cx);
                         this.status = format!(
                             "{}: {count} repo(s), {errors} erro(s).",
                             tr("app.status.check_done")
                         );
+                        this.status_tone = if errors > 0 {
+                            NoticeTone::Warning
+                        } else {
+                            NoticeTone::Success
+                        };
                         window.push_notification(
                             (
                                 NotificationType::Success,
@@ -1027,22 +1477,45 @@ impl GithubRepoSyncApp {
         self.task = Some(cx.spawn(async move |this, cx| {
             let result = runtime
                 .spawn(async move {
-                    match key {
-                        "zip_only" => service.set_mode(&path, value).map(|_| ()),
-                        "backup" => service.set_backup(&path, value).map(|_| ()),
-                        _ => Ok(()),
-                    }
+                    let outcome = match key {
+                        "zip_only" => service.set_mode(&path, value),
+                        "backup" => service.set_backup(&path, value),
+                        _ => Ok(ghs_domain::models::FlagResponse {
+                            ok: true,
+                            zip_only: None,
+                            backup: None,
+                        }),
+                    };
+                    let scan = if outcome.is_ok() {
+                        service.scan(&path).await.ok()
+                    } else {
+                        None
+                    };
+                    (outcome.map(|_| ()), scan)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
-                if let Ok(Err(err)) = result {
-                    this.status = err.to_string();
+            let _ = this.update(cx, |this, cx| match result {
+                Ok((Ok(()), scan)) => {
+                    if let Some(scan) = scan {
+                        this.zip_only = scan.zip_only;
+                        this.backup = scan.backup;
+                        let checked = this.checked.clone();
+                        this.apply_rows(scan.items, checked, cx);
+                    }
+                    this.status_tone = NoticeTone::Success;
                 }
-                cx.notify();
+                Ok((Err(err), _)) => {
+                    this.status = err.to_string();
+                    this.status_tone = NoticeTone::Danger;
+                }
+                Err(_) => {
+                    this.status = tr("app.status.cancelled").to_string();
+                    this.status_tone = NoticeTone::Neutral;
+                }
             });
+            let _ = this.update(cx, |_this, cx| cx.notify());
         }));
     }
-
     fn save_token(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let token = self.token_value(cx);
         if token.trim().is_empty() {
@@ -1068,12 +1541,19 @@ impl GithubRepoSyncApp {
                 match result {
                     Ok(Ok((_, status))) => {
                         this.token_status = status;
+                        this.token_input.update(cx, |state, cx| {
+                            state.set_value("", window, cx);
+                        });
+                        this.status = tr("app.status.token_saved");
+                        this.status_tone = NoticeTone::Success;
                         window.push_notification(
                             (NotificationType::Success, tr("app.status.token_saved")),
                             cx,
                         );
                     }
                     Ok(Err(err)) => {
+                        this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {}
@@ -1088,18 +1568,25 @@ impl GithubRepoSyncApp {
         let runtime = self.runtime.clone();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
-                .spawn(async move { service.delete_token().await })
+                .spawn(async move {
+                    service.delete_token().await?;
+                    Ok::<_, ghs_domain::DomainError>(service.token_status().await)
+                })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match result {
-                    Ok(Ok(_)) => {
-                        this.token_status = TokenStatus::default();
+                    Ok(Ok(status)) => {
+                        this.token_status = status;
+                        this.status = tr("app.status.token_removed");
+                        this.status_tone = NoticeTone::Info;
                         window.push_notification(
                             (NotificationType::Success, tr("app.status.token_removed")),
                             cx,
                         );
                     }
                     Ok(Err(err)) => {
+                        this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {}
@@ -1110,14 +1597,30 @@ impl GithubRepoSyncApp {
     }
 
     fn render_topbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let nav_button = |id: &'static str, label: String, view: AppView, active: AppView| {
+        let p = Palette::new(self.dark);
+        let counts = compute_counts(&self.rows, &self.checked);
+        let badge = token_badge(&self.token_status);
+        let token_tone = match badge.tone {
+            TokenTone::Success => p.success_fg,
+            TokenTone::Warning => p.warning_fg,
+            TokenTone::Error => p.danger_fg,
+        };
+        let sync_tone = if self.busy { p.info_fg } else { p.success_fg };
+        let sync_label = if self.busy {
+            tr("app.sync.processing")
+        } else {
+            tr("app.sync.ready")
+        };
+        let nav_button = |id: &'static str, label: String, icon: IconName, view: AppView| {
+            let active = self.view == view;
             let button = Button::new(id)
+                .icon(icon)
                 .label(label.clone())
+                .small()
                 .accessibility_id(id)
-                .accessibility_label(label)
-                .small();
-            let button = if active == view {
-                button.primary()
+                .accessibility_label(label);
+            let button = if active {
+                button.secondary()
             } else {
                 button.ghost()
             };
@@ -1131,92 +1634,191 @@ impl GithubRepoSyncApp {
                 cx.notify();
             }))
         };
+        let library_label = format!("{} {}", tr("app.nav.library"), counts.all);
+        let theme_label = if self.dark {
+            tr("app.theme.light")
+        } else {
+            tr("app.theme.dark")
+        };
+        let theme_icon = if self.dark {
+            IconName::Sun
+        } else {
+            IconName::Moon
+        };
+        let brand_title = tr("app.brand");
+        let github_title = tr("app.settings.github_title");
+        let badge_title = tr(badge.title_key);
+        let badge_detail = badge.detail.clone();
+        let check_label = tr("app.actions.check");
+
         h_flex()
-            .h(px(56.))
-            .px_4()
+            .h(px(48.))
+            .px_3()
             .gap_3()
             .items_center()
-            .justify_between()
+            .bg(p.background)
             .border_b(px(1.))
-            .border_color(cx.theme().border)
+            .border_color(p.border_subtle)
             .child(
                 h_flex()
+                    .gap_2()
                     .items_center()
-                    .gap_3()
-                    .child(Label::new("GithubRepo-sync").text_lg())
+                    .flex_none()
                     .child(
-                        Label::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .w(px(24.))
+                            .h(px(24.))
+                            .rounded(px(4.))
+                            .bg(p.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(Icon::new(IconName::Github).size(px(15.)).text_color(WHITE)),
+                    )
+                    .child(
+                        Label::new(brand_title)
+                            .text_size(px(15.))
+                            .text_color(p.text1),
                     ),
             )
             .child(
                 h_flex()
+                    .gap_1()
                     .items_center()
-                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
                     .child(nav_button(
                         "nav-library",
-                        tr("app.nav.library"),
+                        library_label,
+                        IconName::LayoutDashboard,
                         AppView::Library,
-                        self.view,
                     ))
+                    .child(
+                        Button::new("nav-add-folder")
+                            .ghost()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .label(tr("app.nav.add_folder"))
+                            .accessibility_id("nav-add-folder")
+                            .accessibility_label(tr("app.nav.add_folder"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.focus_path_input(window, cx);
+                            })),
+                    )
                     .child(nav_button(
                         "nav-activity",
                         tr("app.nav.activity"),
+                        IconName::ChartPie,
                         AppView::Activity,
-                        self.view,
                     ))
                     .child(nav_button(
                         "nav-settings",
                         tr("app.nav.settings"),
+                        IconName::Settings,
                         AppView::Settings,
-                        self.view,
                     )),
             )
             .child(
-                h_flex().items_center().gap_2().child(
-                    Button::new("toggle-theme")
-                        .ghost()
-                        .small()
-                        .label(if self.dark {
-                            tr("app.theme.light")
-                        } else {
-                            tr("app.theme.dark")
-                        })
-                        .accessibility_id("toggle-theme")
-                        .accessibility_label(if self.dark {
-                            tr("app.theme.light")
-                        } else {
-                            tr("app.theme.dark")
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.dark = !this.dark;
-                            let mode = if this.dark {
-                                gpui_kit::component::ThemeMode::Dark
-                            } else {
-                                gpui_kit::component::ThemeMode::Light
-                            };
-                            gpui_kit::component::Theme::change(mode, Some(window), cx);
-                            this.persist_prefs();
-                            cx.notify();
-                        })),
-                ),
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .flex_none()
+                    .child(
+                        Button::new("connection-card")
+                            .ghost()
+                            .accessibility_id("connection-card")
+                            .accessibility_label(format!(
+                                "{github_title} — {badge_title} — {badge_detail}"
+                            ))
+                            .tooltip(tr("app.token.refresh"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.refresh_token_status(window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(token_tone))
+                                    .child(
+                                        v_flex()
+                                            .items_start()
+                                            .gap_1()
+                                            .child(
+                                                Label::new(badge_title)
+                                                    .text_size(px(12.))
+                                                    .text_color(p.text1),
+                                            )
+                                            .child(
+                                                Label::new(badge_detail)
+                                                    .text_size(px(10.))
+                                                    .text_color(p.text3),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(sync_tone))
+                            .child(
+                                Label::new(sync_label)
+                                    .text_size(px(12.))
+                                    .text_color(p.text2),
+                            ),
+                    )
+                    .child(
+                        Button::new("toggle-theme")
+                            .ghost()
+                            .small()
+                            .icon(theme_icon)
+                            .tooltip(theme_label.clone())
+                            .accessibility_id("toggle-theme")
+                            .accessibility_label(theme_label)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.dark = !this.dark;
+                                let mode = if this.dark {
+                                    gpui_component::ThemeMode::Dark
+                                } else {
+                                    gpui_component::ThemeMode::Light
+                                };
+                                gpui_component::Theme::change(mode, Some(window), cx);
+                                Palette::new(this.dark).apply(cx);
+                                this.persist_prefs();
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("header-check")
+                            .secondary()
+                            .small()
+                            .icon(IconName::RefreshCw)
+                            .label(check_label.clone())
+                            .tooltip(format!("{check_label} (C)"))
+                            .accessibility_id("header-check")
+                            .accessibility_label(check_label)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.run_check(window, cx);
+                            })),
+                    ),
             )
     }
-
     fn render_filter_bar(
         &self,
         counts: &ghs_desktop::model::Counts,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let p = Palette::new(self.dark);
         let filter_button = |filter: Filter, label: String| {
+            let active = self.filter == filter;
             let button = Button::new(format!("filter-{}", filter.as_str()))
                 .small()
                 .label(label.clone())
                 .accessibility_id(format!("filter-{}", filter.as_str()))
                 .accessibility_label(label);
-            let button = if self.filter == filter {
-                button.primary()
+            let button = if active {
+                button.secondary()
             } else {
                 button.ghost()
             };
@@ -1236,27 +1838,32 @@ impl GithubRepoSyncApp {
                     .cleanable(true)
                     .aria_label(tr("app.search.placeholder"))
                     .accessibility_id("search-input")
-                    .w(px(260.)),
+                    .prefix(Icon::new(IconName::Search).small().text_color(p.text3))
+                    .w(px(300.)),
             )
-            .child(filter_button(
-                Filter::All,
-                format!("{} ({})", tr("app.filter.all"), counts.all),
-            ))
-            .child(filter_button(
-                Filter::Behind,
-                format!("{} ({})", tr("app.filter.behind"), counts.behind),
-            ))
-            .child(filter_button(
-                Filter::Ready,
-                format!("{} ({})", tr("app.filter.ready"), counts.ready),
-            ))
-            .child(Tag::danger().small().child(format!(
-                "{}: {}",
-                tr("app.filter.review"),
-                counts.review
-            )))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .rounded(px(6.))
+                    .p_1()
+                    .bg(p.background)
+                    .border_1()
+                    .border_color(p.border_subtle)
+                    .child(filter_button(
+                        Filter::All,
+                        format!("{} ({})", tr("app.filter.all"), counts.all),
+                    ))
+                    .child(filter_button(
+                        Filter::Behind,
+                        format!("{} ({})", tr("app.filter.behind"), counts.behind),
+                    ))
+                    .child(filter_button(
+                        Filter::Ready,
+                        format!("{} ({})", tr("app.filter.ready"), counts.ready),
+                    )),
+            )
     }
-
     fn render_map_form(&self, name: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let name_save = name.to_string();
         let name_suggest = name.to_string();
@@ -1382,75 +1989,164 @@ impl GithubRepoSyncApp {
         checked: Option<&CheckedItem>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let p = Palette::new(self.dark);
         let kind = status_kind(item, checked);
         let detail = status_detail(item, checked);
         let name_map = item.name.clone();
         let is_open = self.map_target.as_deref() == Some(item.name.as_str());
+        let is_error = kind == StatusKind::Error;
+        let initials: String = item
+            .name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+        let hint = if is_error {
+            detail
+        } else if let Some(tried) = item.tried.as_ref().filter(|v| !v.is_empty()) {
+            format!(
+                "{} {}",
+                tr("app.library.review_hint_tried"),
+                tried.join(" · ")
+            )
+        } else if let Some(sug) = &item.suggested_repo {
+            format!("{} {sug}", tr("app.library.review_hint_suggestion"))
+        } else {
+            tr("app.library.review_hint_none")
+        };
+        let hint_tone = if is_error { p.danger_fg } else { p.text2 };
+        let hint_icon = if is_error {
+            IconName::CircleAlert
+        } else if item.suggested_repo.is_some() {
+            IconName::Star
+        } else {
+            IconName::Search
+        };
+        let tag = match kind {
+            StatusKind::Error => Tag::danger().small().child(kind.label()),
+            StatusKind::Unmapped => Tag::warning().small().child(kind.label()),
+            StatusKind::Behind => Tag::warning().small().child(kind.label()),
+            StatusKind::Ready => Tag::success().small().child(kind.label()),
+            StatusKind::Pending => Tag::secondary().small().child(kind.label()),
+        };
+        let action = if is_error {
+            Button::new(format!("review-check-{}", item.name))
+                .secondary()
+                .small()
+                .icon(IconName::RefreshCw)
+                .label(tr("app.actions.check_row"))
+                .accessibility_id(format!("review-check-{}", item.name))
+                .accessibility_label(format!("{} {}", tr("app.actions.check_row"), item.name))
+                .on_click(cx.listener(|this, _, window, cx| this.run_check(window, cx)))
+                .into_any_element()
+        } else {
+            Button::new(format!("review-map-{}", item.name))
+                .small()
+                .icon(IconName::ChevronDown)
+                .label(if is_open {
+                    tr("app.actions.close_map")
+                } else {
+                    tr("app.actions.map")
+                })
+                .accessibility_id(format!("review-map-{}", item.name))
+                .accessibility_label(format!(
+                    "{} {}",
+                    if is_open {
+                        tr("app.actions.close_map")
+                    } else {
+                        tr("app.actions.map")
+                    },
+                    item.name
+                ))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.map_target.as_deref() == Some(name_map.as_str()) {
+                        this.map_target = None;
+                        this.map_suggestions.clear();
+                        cx.notify();
+                    } else {
+                        this.open_map(name_map.clone(), window, cx);
+                    }
+                }))
+                .map(|button| {
+                    if is_open {
+                        button.secondary()
+                    } else {
+                        button.primary()
+                    }
+                })
+                .into_any_element()
+        };
         v_flex()
             .gap_2()
             .p_2()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().group_box)
+            .rounded(px(4.))
+            .bg(p.sunken)
             .child(
                 h_flex()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
+                    .gap_2()
+                    .items_start()
                     .child(
-                        v_flex().gap_1().child(Label::new(item.name.clone())).child(
-                            Label::new(detail)
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                        div()
+                            .w(px(24.))
+                            .h(px(24.))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(p.surface3)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Label::new(if initials.is_empty() {
+                                    "R".to_string()
+                                } else {
+                                    initials
+                                })
+                                .text_size(px(10.))
+                                .text_color(p.text2),
+                            ),
                     )
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(match kind {
-                                StatusKind::Error => Tag::danger().small().child(kind.label()),
-                                StatusKind::Unmapped => Tag::warning().small().child(kind.label()),
-                                StatusKind::Behind => Tag::warning().small().child(kind.label()),
-                                StatusKind::Ready => Tag::success().small().child(kind.label()),
-                                StatusKind::Pending => Tag::secondary().small().child(kind.label()),
-                            })
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
                             .child(
-                                Button::new(format!("review-map-{}", item.name))
-                                    .primary()
-                                    .small()
-                                    .label(if is_open {
-                                        tr("app.actions.close_map")
-                                    } else {
-                                        tr("app.actions.map")
-                                    })
-                                    .accessibility_id(format!("review-map-{}", item.name))
-                                    .accessibility_label(format!(
-                                        "{} {}",
-                                        if is_open {
-                                            tr("app.actions.close_map")
-                                        } else {
-                                            tr("app.actions.map")
-                                        },
-                                        item.name
-                                    ))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if this.map_target.as_deref() == Some(name_map.as_str()) {
-                                            this.map_target = None;
-                                            this.map_suggestions.clear();
-                                            cx.notify();
-                                        } else {
-                                            this.open_map(name_map.clone(), window, cx);
-                                        }
-                                    })),
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .flex_wrap()
+                                    .child(
+                                        Label::new(item.name.clone())
+                                            .text_size(px(13.))
+                                            .text_color(p.text1),
+                                    )
+                                    .child(
+                                        Label::new(artifact_label(item))
+                                            .text_size(px(11.))
+                                            .text_color(p.text3),
+                                    )
+                                    .child(tag),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .items_start()
+                                    .child(Icon::new(hint_icon).small().text_color(hint_tone))
+                                    .child(
+                                        Label::new(hint)
+                                            .text_size(px(12.))
+                                            .text_color(hint_tone)
+                                            .whitespace_normal(),
+                                    ),
                             ),
-                    ),
+                    )
+                    .child(action),
             )
             .when(is_open, |el| el.child(self.render_map_form(&item.name, cx)))
     }
-
     fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(self.dark);
         let counts = compute_counts(&self.rows, &self.checked);
         let review = review_rows(&self.rows, &self.checked);
         let review_elements: Vec<AnyElement> = review
@@ -1462,29 +2158,355 @@ impl GithubRepoSyncApp {
             .collect();
         let filtered_count =
             visible_rows(&self.rows, &self.checked, self.filter, &self.search).len();
-        let content = if self.rows.is_empty() {
-            v_flex()
+        let pending =
+            pending_update_names(&self.rows, &self.checked, self.filter, &self.search).len();
+        let last_check = format_last_check(latest_check(&self.rows).as_deref());
+        let base_caption = if self.base_path.is_empty() {
+            tr("app.library.path_none")
+        } else {
+            self.base_path.clone()
+        };
+        let path_title = tr("app.library.path_title");
+        let check_now = tr("app.library.check_now");
+        let update_pending_label = if pending > 0 {
+            format!("{} ({pending})", tr("app.library.update_pending"))
+        } else {
+            tr("app.library.update_pending")
+        };
+        let no_backup = tr("app.library.no_backup");
+        let library_title = tr("app.nav.library");
+        let library_desc = tr("app.header.library_desc");
+
+        let path_card = v_flex()
+            .gap_3()
+            .p_4()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.border_subtle)
+            .bg(p.surface1)
+            .child(section_heading(
+                path_title,
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .min_w_0()
+                    .child(Icon::new(IconName::Folder).small().text_color(p.text3))
+                    .child(
+                        Label::new(base_caption)
+                            .text_size(px(11.))
+                            .text_color(p.text3),
+                    ),
+                p,
+            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        Input::new(&self.path_input)
+                            .cleanable(true)
+                            .aria_label(tr("app.path.placeholder"))
+                            .accessibility_id("path-input")
+                            .prefix(Icon::new(IconName::Folder).small().text_color(p.text3))
+                            .flex_1(),
+                    )
+                    .child(
+                        Button::new("scan")
+                            .primary()
+                            .icon(IconName::FolderOpen)
+                            .label(tr("app.actions.scan"))
+                            .accessibility_id("scan")
+                            .accessibility_label(tr("app.actions.scan"))
+                            .loading(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.run_scan(window, cx))),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .flex_wrap()
+                    .child(
+                        Button::new("check-inline")
+                            .secondary()
+                            .small()
+                            .icon(IconName::Check)
+                            .label(check_now.clone())
+                            .accessibility_id("check-inline")
+                            .accessibility_label(check_now)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.run_check(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("update-pending")
+                            .small()
+                            .icon(IconName::ArrowDown)
+                            .label(update_pending_label.clone())
+                            .accessibility_id("update-pending")
+                            .accessibility_label(update_pending_label)
+                            .disabled(self.busy || pending == 0)
+                            .map(|button| {
+                                if pending > 0 {
+                                    button.primary()
+                                } else {
+                                    button.secondary()
+                                }
+                            })
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.run_update_pending(window, cx);
+                            })),
+                    )
+                    .when(!self.backup, |el| {
+                        el.child(
+                            Tag::custom(p.warning_bg, p.warning_fg, p.warning_border)
+                                .small()
+                                .child(no_backup),
+                        )
+                    }),
+            );
+
+        let (status_fg, status_bg) = p.tone_colors(self.status_tone);
+        let status_line = h_flex()
+            .min_h(px(34.))
+            .px_3()
+            .py_2()
+            .rounded(px(6.))
+            .bg(status_bg)
+            .gap_2()
+            .items_center()
+            .child(
+                Icon::new(IconName::CircleCheck)
+                    .small()
+                    .text_color(status_fg),
+            )
+            .child(
+                Label::new(self.status.clone())
+                    .text_size(px(12.))
+                    .text_color(status_fg)
+                    .whitespace_normal(),
+            )
+            .when_some(self.progress.clone(), |el, progress| {
+                let percent = progress.percent.unwrap_or(0.0) as f32;
+                let detail = match (progress.downloaded, progress.total) {
+                    (downloaded, Some(total)) => format!(
+                        "{} de {}",
+                        format_size(Some(downloaded as f64)),
+                        format_size(Some(total as f64))
+                    ),
+                    (downloaded, None) => format_size(Some(downloaded as f64)),
+                };
+                el.child(
+                    h_flex()
+                        .flex_1()
+                        .max_w(px(260.))
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div().flex_1().child(
+                                Progress::new("download-progress")
+                                    .value(percent)
+                                    .loading(progress.percent.is_none()),
+                            ),
+                        )
+                        .child(Label::new(detail).text_size(px(11.)).text_color(status_fg)),
+                )
+            });
+
+        let stat_specs = vec![
+            StatSpec {
+                id: "stat-all",
+                label: tr("app.library.stat_total"),
+                value: counts.all,
+                hint: tr("app.library.stat_total_hint"),
+                value_fg: p.text1,
+                border: p.border_subtle,
+                active: self.filter == Filter::All,
+                target: StatTarget::Filter(Filter::All),
+            },
+            StatSpec {
+                id: "stat-ready",
+                label: tr("app.library.stat_ready"),
+                value: counts.ready,
+                hint: tr("app.library.stat_ready_hint"),
+                value_fg: p.success_fg,
+                border: p.success_border,
+                active: self.filter == Filter::Ready,
+                target: StatTarget::Filter(Filter::Ready),
+            },
+            StatSpec {
+                id: "stat-behind",
+                label: tr("app.library.stat_behind"),
+                value: counts.behind,
+                hint: tr("app.library.stat_behind_hint"),
+                value_fg: p.warning_fg,
+                border: p.warning_border,
+                active: self.filter == Filter::Behind,
+                target: StatTarget::Filter(Filter::Behind),
+            },
+            StatSpec {
+                id: "stat-attention",
+                label: tr("app.library.stat_attention"),
+                value: counts.attention,
+                hint: tr("app.library.stat_attention_hint"),
+                value_fg: p.info_fg,
+                border: p.info_border,
+                active: false,
+                target: StatTarget::Review,
+            },
+        ];
+        let mut stat_cards = Vec::new();
+        for StatSpec {
+            id,
+            label,
+            value,
+            hint,
+            value_fg,
+            border: tone_border,
+            active,
+            target,
+        } in stat_specs
+        {
+            let card = div()
+                .id(id)
+                .flex()
+                .flex_col()
+                .items_start()
+                .justify_between()
+                .gap_1()
+                .min_h(px(88.))
                 .flex_1()
+                .min_w(px(180.))
+                .p_4()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(if active { p.focus } else { tone_border })
+                .bg(if active { p.surface2 } else { p.surface1 })
+                .cursor_pointer()
+                .aria_label(format!("{label}: {value} — {hint}"))
+                .aria_selected(active)
+                .hover(move |style| style.bg(p.surface2))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    match target {
+                        StatTarget::Filter(filter) => {
+                            this.filter = filter;
+                            this.persist_prefs();
+                            this.sync_table(cx);
+                        }
+                        StatTarget::Review => {
+                            this.filter = Filter::All;
+                            this.search.clear();
+                            this.search_input.update(cx, |state, cx| {
+                                state.set_value("", window, cx);
+                            });
+                            this.persist_prefs();
+                            this.sync_table(cx);
+                        }
+                    }
+                    cx.notify();
+                }))
+                .child(Label::new(label).text_size(px(12.)).text_color(p.text2))
+                .child(
+                    Label::new(value.to_string())
+                        .text_size(px(24.))
+                        .text_color(value_fg),
+                )
+                .child(Label::new(hint).text_size(px(11.)).text_color(p.text3));
+            stat_cards.push(card.into_any_element());
+        }
+
+        let review_card = v_flex()
+            .gap_2()
+            .p_4()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.border_subtle)
+            .bg(p.surface1)
+            .child(section_heading(
+                tr("app.library.review_title"),
+                Tag::secondary().small().child(review.len().to_string()),
+                p,
+            ))
+            .child(
+                div()
+                    .id("review-scroll")
+                    .max_h(px(420.))
+                    .overflow_y_scroll()
+                    .child(v_flex().gap_2().children(review_elements)),
+            );
+
+        let table_area = if self.rows.is_empty() {
+            let (title, body, button_label) = if self.base_path.is_empty() {
+                (
+                    tr("app.library.empty_no_path_title"),
+                    tr("app.library.empty_no_path_body"),
+                    tr("app.library.select_folder"),
+                )
+            } else {
+                (
+                    tr("app.library.empty_rows_title"),
+                    tr("app.library.empty_rows_body"),
+                    tr("app.library.choose_other_folder"),
+                )
+            };
+            v_flex()
+                .h(px(300.))
+                .w_full()
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(Label::new(tr("app.library.empty_title")).text_lg())
                 .child(
-                    Label::new(tr("app.library.empty_body"))
-                        .text_color(cx.theme().muted_foreground),
+                    Icon::new(IconName::Folder)
+                        .size(px(28.))
+                        .text_color(p.text3),
+                )
+                .child(Label::new(title).text_size(px(15.)).text_color(p.text1))
+                .child(
+                    Label::new(body)
+                        .text_size(px(12.))
+                        .text_color(p.text2)
+                        .whitespace_normal(),
+                )
+                .child(
+                    Button::new("empty-folder")
+                        .primary()
+                        .small()
+                        .icon(IconName::FolderOpen)
+                        .label(button_label)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.focus_path_input(window, cx);
+                        })),
                 )
                 .into_any_element()
         } else if filtered_count == 0 {
             v_flex()
-                .flex_1()
+                .h(px(300.))
+                .w_full()
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(Label::new(tr("app.library.no_match_title")).text_lg())
+                .child(
+                    Icon::new(IconName::Search)
+                        .size(px(28.))
+                        .text_color(p.text3),
+                )
+                .child(
+                    Label::new(tr("app.library.no_match_title"))
+                        .text_size(px(15.))
+                        .text_color(p.text1),
+                )
+                .child(
+                    Label::new(tr("app.library.no_match_body"))
+                        .text_size(px(12.))
+                        .text_color(p.text2)
+                        .whitespace_normal(),
+                )
                 .child(
                     Button::new("clear-filter")
-                        .ghost()
+                        .secondary()
                         .small()
+                        .icon(IconName::Close)
                         .label(tr("app.actions.clear_filter"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.filter = Filter::All;
@@ -1499,218 +2521,173 @@ impl GithubRepoSyncApp {
                 .into_any_element()
         } else {
             div()
-                .flex_1()
-                .min_h_0()
+                .h(px(420.))
                 .w_full()
                 .child(
                     DataTable::new(&self.table_state)
-                        .stripe(true)
                         .accessibility_id("repo-table")
                         .accessibility_label(tr("app.table.accessibility")),
                 )
                 .into_any_element()
         };
 
-        v_flex()
-            .flex_1()
-            .min_h_0()
+        let collection_card = v_flex()
             .gap_3()
             .p_4()
-            .child(
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.border_subtle)
+            .bg(p.surface1)
+            .child(section_heading(
+                tr("app.library.collection_title"),
                 h_flex()
                     .gap_2()
                     .items_center()
                     .child(
-                        Input::new(&self.path_input)
-                            .cleanable(true)
-                            .aria_label(tr("app.path.placeholder"))
-                            .accessibility_id("path-input")
-                            .flex_1(),
+                        Label::new(last_check)
+                            .text_size(px(11.))
+                            .text_color(p.text3),
                     )
                     .child(
-                        Button::new("scan")
-                            .primary()
-                            .label(tr("app.actions.scan"))
-                            .accessibility_id("scan")
-                            .accessibility_label(tr("app.actions.scan"))
-                            .loading(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.run_scan(window, cx))),
-                    )
-                    .child(
-                        Button::new("check")
-                            .ghost()
-                            .label(tr("app.actions.check"))
-                            .accessibility_id("check")
-                            .accessibility_label(tr("app.actions.check"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.run_check(window, cx)),
+                        Tag::secondary()
+                            .small()
+                            .child(format!("{filtered_count} de {}", counts.all)),
+                    ),
+                p,
+            ))
+            .child(self.render_filter_bar(&counts, cx))
+            .child(div().h(px(1.)).w_full().bg(p.border_subtle))
+            .child(table_area);
+
+        v_flex()
+            .id("library-scroll")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_y_scroll()
+            .child(
+                v_flex()
+                    .w_full()
+                    .max_w(px(1280.))
+                    .mx_auto()
+                    .px_8()
+                    .py_6()
+                    .gap_4()
+                    .child(page_header(library_title, library_desc, p))
+                    .child(path_card)
+                    .child(status_line)
+                    .when_some(self.confirm.clone(), |el, pending| {
+                        let (title, detail) = match &pending {
+                            ConfirmAction::Update(name) => (
+                                format!("{} {name}?", tr("app.confirm.update_title")),
+                                if self.backup {
+                                    tr("app.confirm.backup_on").to_string()
+                                } else {
+                                    tr("app.confirm.backup_off").to_string()
+                                },
                             ),
-                    ),
-            )
-            .when_some(self.progress.clone(), |el, progress| {
-                let name = progress.name.clone().unwrap_or_default();
-                let percent = progress.percent.unwrap_or(0.0) as f32;
-                let indeterminate = progress.percent.is_none();
-                let detail = match (progress.downloaded, progress.total) {
-                    (downloaded, Some(total)) => format!(
-                        "{} de {}",
-                        format_size(Some(downloaded as f64)),
-                        format_size(Some(total as f64))
-                    ),
-                    (downloaded, None) => format_size(Some(downloaded as f64)),
-                };
-                el.child(
-                    v_flex()
-                        .gap_1()
-                        .p_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(cx.theme().primary)
-                        .bg(cx.theme().group_box)
-                        .child(
+                            ConfirmAction::Rollback(name) => (
+                                format!("{} {name}?", tr("app.confirm.rollback_title")),
+                                tr("app.confirm.rollback_detail").to_string(),
+                            ),
+                        };
+                        el.child(
                             h_flex()
-                                .justify_between()
+                                .p_3()
+                                .gap_3()
                                 .items_center()
-                                .child(Label::new(format!(
-                                    "{} {name}…",
-                                    tr("app.progress.downloading")
-                                )))
+                                .justify_between()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(p.warning_border)
+                                .bg(p.warning_bg)
                                 .child(
-                                    Label::new(detail)
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground),
-                                ),
-                        )
-                        .child(
-                            Progress::new("download-progress")
-                                .value(percent)
-                                .loading(indeterminate),
-                        ),
-                )
-            })
-            .when_some(self.confirm.clone(), |el, pending| {
-                let (title, detail) = match &pending {
-                    ConfirmAction::Update(name) => (
-                        format!("{} {name}?", tr("app.confirm.update_title")),
-                        if self.backup {
-                            tr("app.confirm.backup_on").to_string()
-                        } else {
-                            tr("app.confirm.backup_off").to_string()
-                        },
-                    ),
-                    ConfirmAction::Rollback(name) => (
-                        format!("{} {name}?", tr("app.confirm.rollback_title")),
-                        tr("app.confirm.rollback_detail").to_string(),
-                    ),
-                };
-                el.child(
-                    h_flex()
-                        .p_3()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(cx.theme().warning)
-                        .bg(cx.theme().group_box)
-                        .child(
-                            v_flex().gap_1().child(Label::new(title)).child(
-                                Label::new(detail)
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(
-                                    Button::new("confirm-cancel")
-                                        .ghost()
-                                        .small()
-                                        .label(tr("app.actions.cancel"))
-                                        .accessibility_id("confirm-cancel")
-                                        .accessibility_label(tr("app.actions.cancel"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.confirm = None;
-                                            cx.notify();
-                                        })),
+                                    v_flex()
+                                        .flex_1()
+                                        .gap_1()
+                                        .child(
+                                            Label::new(title)
+                                                .text_size(px(13.))
+                                                .text_color(p.text1),
+                                        )
+                                        .child(
+                                            Label::new(detail)
+                                                .text_size(px(12.))
+                                                .text_color(p.warning_fg)
+                                                .whitespace_normal(),
+                                        ),
                                 )
                                 .child(
-                                    Button::new("confirm-ok")
-                                        .primary()
-                                        .small()
-                                        .label(tr("app.actions.confirm"))
-                                        .accessibility_id("confirm-ok")
-                                        .accessibility_label(tr("app.actions.confirm"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            match this.confirm.take() {
-                                                Some(ConfirmAction::Update(name)) => {
-                                                    this.run_update(name, window, cx);
-                                                }
-                                                Some(ConfirmAction::Rollback(name)) => {
-                                                    this.run_rollback(name, window, cx);
-                                                }
-                                                None => {}
-                                            }
-                                        })),
+                                    h_flex()
+                                        .gap_2()
+                                        .items_center()
+                                        .child(
+                                            Button::new("confirm-cancel")
+                                                .secondary()
+                                                .small()
+                                                .label(tr("app.actions.cancel"))
+                                                .accessibility_id("confirm-cancel")
+                                                .accessibility_label(tr("app.actions.cancel"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.confirm = None;
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("confirm-ok")
+                                                .primary()
+                                                .small()
+                                                .label(tr("app.actions.confirm"))
+                                                .accessibility_id("confirm-ok")
+                                                .accessibility_label(tr("app.actions.confirm"))
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    match this.confirm.take() {
+                                                        Some(ConfirmAction::Update(name)) => {
+                                                            this.run_update(name, window, cx);
+                                                        }
+                                                        Some(ConfirmAction::Rollback(name)) => {
+                                                            this.run_rollback(name, window, cx);
+                                                        }
+                                                        None => {}
+                                                    }
+                                                })),
+                                        ),
                                 ),
-                        ),
-                )
-            })
-            .when(!self.base_path.is_empty(), |el| {
-                el.child(
-                    Label::new(self.base_path.clone())
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-            })
-            .child(self.render_filter_bar(&counts, cx))
-            .when(!review.is_empty(), |el| {
-                el.child(
-                    v_flex()
-                        .gap_2()
-                        .p_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .bg(cx.theme().group_box)
-                        .child(
-                            Label::new(format!(
-                                "{} ({})",
-                                tr("app.library.review_title"),
-                                review.len()
-                            ))
-                            .text_lg(),
                         )
-                        .children(review_elements),
-                )
-            })
-            .child(content)
+                    })
+                    .child(h_flex().w_full().gap_3().children(stat_cards))
+                    .when(!review.is_empty(), |el| el.child(review_card))
+                    .child(collection_card),
+            )
     }
-
     fn render_activity(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(self.dark);
         let body = if self.log_lines.is_empty() {
             v_flex()
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .child(Label::new(tr("app.activity.empty")).text_color(cx.theme().muted_foreground))
+                .child(
+                    Label::new(tr("app.activity.empty"))
+                        .text_size(px(12.))
+                        .text_color(p.text2),
+                )
                 .into_any_element()
         } else {
             div()
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .rounded_md()
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().group_box)
+                .rounded(px(4.))
+                .bg(p.sunken)
+                .overflow_hidden()
                 .child(
                     v_virtual_list(
                         cx.entity().clone(),
                         "activity-log",
                         self.log_sizes.clone(),
-                        |this, visible_range, _, cx| {
+                        |this, visible_range, _, _| {
+                            let p = Palette::new(this.dark);
                             visible_range
                                 .map(|ix| {
                                     let line = this.log_lines.get(ix).cloned().unwrap_or_default();
@@ -1721,9 +2698,7 @@ impl GithubRepoSyncApp {
                                         .flex()
                                         .items_center()
                                         .child(
-                                            Label::new(line)
-                                                .text_xs()
-                                                .text_color(cx.theme().foreground),
+                                            Label::new(line).text_size(px(12.)).text_color(p.text2),
                                         )
                                         .into_any_element()
                                 })
@@ -1734,179 +2709,282 @@ impl GithubRepoSyncApp {
                 )
                 .into_any_element()
         };
-        v_flex()
+        let refresh_label = tr("app.activity.refresh_aria");
+        let card = v_flex()
             .flex_1()
             .min_h_0()
             .gap_3()
             .p_4()
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .child(Label::new(tr("app.activity.title")).text_lg())
-                    .child(
-                        Button::new("refresh-log")
-                            .ghost()
-                            .small()
-                            .label(tr("app.actions.refresh"))
-                            .accessibility_id("refresh-log")
-                            .accessibility_label(tr("app.actions.refresh"))
-                            .on_click(cx.listener(|this, _, _, cx| this.refresh_log(cx))),
-                    ),
-            )
-            .child(body)
-    }
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.border_subtle)
+            .bg(p.surface1)
+            .child(section_heading(
+                tr("app.activity.log_title"),
+                Button::new("refresh-log")
+                    .ghost()
+                    .small()
+                    .icon(IconName::RefreshCw)
+                    .tooltip(refresh_label.clone())
+                    .accessibility_id("refresh-log")
+                    .accessibility_label(refresh_label)
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_log(cx))),
+                p,
+            ))
+            .child(body);
 
+        v_flex().flex_1().min_h_0().w_full().child(
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .max_w(px(1280.))
+                .mx_auto()
+                .px_8()
+                .py_6()
+                .gap_4()
+                .child(page_header(
+                    tr("app.nav.activity"),
+                    tr("app.header.activity_desc"),
+                    p,
+                ))
+                .child(card),
+        )
+    }
     fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(self.dark);
+        let badge = token_badge(&self.token_status);
+        let token_tag = match badge.tone {
+            TokenTone::Success => Tag::success()
+                .small()
+                .child(tr("app.settings.token_connected"))
+                .into_any_element(),
+            TokenTone::Error => Tag::danger()
+                .small()
+                .child(tr("app.settings.token_invalid"))
+                .into_any_element(),
+            TokenTone::Warning => Tag::warning()
+                .small()
+                .child(tr("app.settings.token_none"))
+                .into_any_element(),
+        };
+        let auto_tag = if self.auto_scan {
+            Tag::success().small().child(tr("app.settings.auto_on"))
+        } else {
+            Tag::secondary().small().child(tr("app.settings.auto_off"))
+        };
+        let mode_tag = if self.zip_only {
+            Tag::success().small().child(tr("app.settings.mode_on"))
+        } else {
+            Tag::secondary().small().child(tr("app.settings.mode_off"))
+        };
+        let backup_tag = if self.backup {
+            Tag::success()
+                .small()
+                .child(tr("app.settings.backup_on_state"))
+        } else {
+            Tag::secondary()
+                .small()
+                .child(tr("app.settings.backup_off_state"))
+        };
+        let shortcuts_tag = if self.shortcuts {
+            Tag::success()
+                .small()
+                .child(tr("app.settings.shortcuts_on"))
+        } else {
+            Tag::secondary()
+                .small()
+                .child(tr("app.settings.shortcuts_off"))
+        };
+        let github_title = tr("app.settings.github_title");
+
         v_flex()
             .id("settings-scroll")
             .flex_1()
             .min_h_0()
-            .gap_3()
-            .p_4()
+            .w_full()
             .overflow_y_scroll()
-            .child(Label::new(tr("app.nav.settings")).text_lg())
             .child(
                 v_flex()
-                    .gap_3()
-                    .p_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().group_box)
+                    .w_full()
+                    .max_w(px(1280.))
+                    .mx_auto()
+                    .px_8()
+                    .py_6()
+                    .gap_4()
+                    .child(page_header(
+                        tr("app.nav.settings"),
+                        tr("app.header.settings_desc"),
+                        p,
+                    ))
                     .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                v_flex()
-                                    .child(Label::new(tr("app.settings.auto_title")))
+                        v_flex()
+                            .p_4()
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(p.border_subtle)
+                            .bg(p.surface1)
+                            .child(setting_row(
+                                tr("app.settings.auto_title"),
+                                tr("app.settings.auto_body"),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
                                     .child(
-                                        Label::new(tr("app.settings.auto_body"))
-                                            .text_xs()
-                                            .text_color(cx.theme().muted_foreground),
+                                        Switch::new("sw-auto")
+                                            .checked(self.auto_scan)
+                                            .accessibility_id("sw-auto")
+                                            .accessibility_label(tr("app.settings.auto_title"))
+                                            .on_change(cx.listener(|this, checked, _, cx| {
+                                                this.auto_scan = *checked;
+                                                this.persist_prefs();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(auto_tag),
+                                p,
+                            ))
+                            .child(setting_row(
+                                tr("app.settings.mode_title"),
+                                tr("app.settings.mode_body"),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        Switch::new("sw-mode")
+                                            .checked(self.zip_only)
+                                            .accessibility_id("sw-mode")
+                                            .accessibility_label(tr("app.settings.mode_title"))
+                                            .on_change(cx.listener(|this, checked, _, cx| {
+                                                this.zip_only = *checked;
+                                                let value = *checked;
+                                                this.apply_flag(cx, "zip_only", value);
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(mode_tag),
+                                p,
+                            ))
+                            .child(setting_row(
+                                tr("app.settings.backup_title"),
+                                tr("app.settings.backup_body"),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        Switch::new("sw-backup")
+                                            .checked(self.backup)
+                                            .accessibility_id("sw-backup")
+                                            .accessibility_label(tr("app.settings.backup_title"))
+                                            .on_change(cx.listener(|this, checked, _, cx| {
+                                                this.backup = *checked;
+                                                let value = *checked;
+                                                this.apply_flag(cx, "backup", value);
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(backup_tag),
+                                p,
+                            ))
+                            .child(setting_row(
+                                tr("app.settings.shortcuts_title"),
+                                tr("app.settings.shortcuts_body"),
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        Switch::new("sw-shortcuts")
+                                            .checked(self.shortcuts)
+                                            .accessibility_id("sw-shortcuts")
+                                            .accessibility_label(tr("app.settings.shortcuts_title"))
+                                            .on_change(cx.listener(|this, checked, _, cx| {
+                                                this.shortcuts = *checked;
+                                                this.persist_prefs();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(shortcuts_tag),
+                                p,
+                            )),
+                    )
+                    .child(
+                        v_flex()
+                            .gap_3()
+                            .p_4()
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(p.border_subtle)
+                            .bg(p.surface1)
+                            .child(section_heading(github_title.clone(), token_tag, p))
+                            .child(
+                                Label::new(tr("app.settings.github_desc"))
+                                    .text_size(px(12.))
+                                    .text_color(p.text2)
+                                    .whitespace_normal(),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        Input::new(&self.token_input)
+                                            .cleanable(true)
+                                            .aria_label(github_title)
+                                            .accessibility_id("token-input")
+                                            .prefix(
+                                                Icon::new(IconName::Check)
+                                                    .small()
+                                                    .text_color(p.text3),
+                                            )
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        Button::new("save-token")
+                                            .primary()
+                                            .icon(IconName::Check)
+                                            .label(tr("app.settings.save_token"))
+                                            .accessibility_id("save-token")
+                                            .accessibility_label(tr("app.settings.save_token"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.save_token(window, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("remove-token")
+                                            .secondary()
+                                            .icon(IconName::Close)
+                                            .label(tr("app.actions.remove"))
+                                            .accessibility_id("remove-token")
+                                            .accessibility_label(tr("app.actions.remove"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.remove_token(window, cx);
+                                            })),
                                     ),
                             )
                             .child(
-                                Switch::new("sw-auto")
-                                    .checked(self.auto_scan)
-                                    .accessibility_id("sw-auto")
-                                    .accessibility_label(tr("app.settings.auto_title"))
-                                    .on_change(cx.listener(|this, checked, _, cx| {
-                                        this.auto_scan = *checked;
-                                        this.persist_prefs();
-                                        cx.notify();
-                                    })),
+                                Label::new(tr("app.settings.token_footer"))
+                                    .text_size(px(12.))
+                                    .text_color(p.text2)
+                                    .whitespace_normal(),
                             ),
                     )
                     .child(
                         h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(Label::new(tr("app.settings.mode_title")))
+                            .gap_3()
+                            .items_start()
+                            .p_4()
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(p.border_subtle)
+                            .bg(p.surface1)
+                            .child(Icon::new(IconName::BookOpen).small().text_color(p.text3))
                             .child(
-                                Switch::new("sw-mode")
-                                    .checked(self.zip_only)
-                                    .accessibility_id("sw-mode")
-                                    .accessibility_label(tr("app.settings.mode_title"))
-                                    .on_change(cx.listener(|this, checked, _, cx| {
-                                        this.zip_only = *checked;
-                                        let value = *checked;
-                                        this.apply_flag(cx, "zip_only", value);
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(Label::new(tr("app.settings.backup_title")))
-                            .child(
-                                Switch::new("sw-backup")
-                                    .checked(self.backup)
-                                    .accessibility_id("sw-backup")
-                                    .accessibility_label(tr("app.settings.backup_title"))
-                                    .on_change(cx.listener(|this, checked, _, cx| {
-                                        this.backup = *checked;
-                                        let value = *checked;
-                                        this.apply_flag(cx, "backup", value);
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(Label::new(tr("app.settings.shortcuts_title")))
-                            .child(
-                                Switch::new("sw-shortcuts")
-                                    .checked(self.shortcuts)
-                                    .accessibility_id("sw-shortcuts")
-                                    .accessibility_label(tr("app.settings.shortcuts_title"))
-                                    .on_change(cx.listener(|this, checked, _, cx| {
-                                        this.shortcuts = *checked;
-                                        this.persist_prefs();
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_2()
-                    .p_3()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().group_box)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .justify_between()
-                            .child(Label::new(tr("app.settings.github_title")))
-                            .child(Tag::info().small().child(if self.token_status.configured {
-                                tr("app.settings.token_configured")
-                            } else {
-                                tr("app.settings.no_token")
-                            })),
-                    )
-                    .child(
-                        Label::new(tr("app.settings.token_hint"))
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                Input::new(&self.token_input)
-                                    .cleanable(true)
-                                    .aria_label(tr("app.settings.github_title"))
-                                    .accessibility_id("token-input")
-                                    .flex_1(),
-                            )
-                            .child(
-                                Button::new("save-token")
-                                    .primary()
-                                    .label(tr("app.actions.save"))
-                                    .accessibility_id("save-token")
-                                    .accessibility_label(tr("app.actions.save"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.save_token(window, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("remove-token")
-                                    .ghost()
-                                    .label(tr("app.actions.remove"))
-                                    .accessibility_id("remove-token")
-                                    .accessibility_label(tr("app.actions.remove"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.remove_token(window, cx);
-                                    })),
+                                v_flex().flex_1().child(
+                                    Label::new(tr("app.note.body"))
+                                        .text_size(px(12.))
+                                        .text_color(p.text2)
+                                        .whitespace_normal(),
+                                ),
                             ),
                     ),
             )
@@ -1915,6 +2993,7 @@ impl GithubRepoSyncApp {
 
 impl Render for GithubRepoSyncApp {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(self.dark);
         let content = match self.view {
             AppView::Library => self.render_library(cx).into_any_element(),
             AppView::Activity => self.render_activity(cx).into_any_element(),
@@ -1926,32 +3005,19 @@ impl Render for GithubRepoSyncApp {
             .key_context("GhWorkspace")
             .on_action(cx.listener(Self::on_scan_shortcut))
             .on_action(cx.listener(Self::on_check_shortcut))
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
+            .bg(p.background)
+            .text_color(p.text1)
+            .child(
+                div()
+                    .absolute()
+                    .size_0()
+                    .overflow_hidden()
+                    .child(LiveRegion::new("app-status", self.status.clone())),
+            )
             .child(self.render_topbar(cx))
             .child(content)
-            .child(
-                h_flex()
-                    .h(px(32.))
-                    .px_4()
-                    .items_center()
-                    .justify_between()
-                    .border_t(px(1.))
-                    .border_color(cx.theme().border)
-                    .child(LiveRegion::new("app-status", self.status.clone()).text_xs())
-                    .child(
-                        Label::new(if self.busy {
-                            tr("app.status.working")
-                        } else {
-                            tr("app.status.ready")
-                        })
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                    ),
-            )
     }
 }
-
 fn main() {
     let _instance = match SingleInstance::acquire_default() {
         Ok(guard) => guard,

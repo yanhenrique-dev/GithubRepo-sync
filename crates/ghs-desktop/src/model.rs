@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ghs_domain::models::{CheckedItem, ScannedItem};
+use ghs_domain::models::{CheckedItem, ScannedItem, TokenStatus};
 
 use crate::tr;
 
@@ -188,6 +188,127 @@ pub fn should_poll_log(view_is_activity: bool) -> bool {
     view_is_activity
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenTone {
+    Success,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenBadge {
+    pub tone: TokenTone,
+    pub title_key: &'static str,
+    pub detail: String,
+}
+
+/// Mesma precedência do badge "GitHub API" da v1 (rate limit > token inválido
+/// > conectado > desconhecido > sem token).
+pub fn token_badge(status: &TokenStatus) -> TokenBadge {
+    if status.rate_limited {
+        return TokenBadge {
+            tone: TokenTone::Warning,
+            title_key: "app.token.rate_limit_title",
+            detail: tr("app.token.rate_limit_detail"),
+        };
+    }
+    if status.valid == Some(false) {
+        return TokenBadge {
+            tone: TokenTone::Error,
+            title_key: "app.token.invalid_title",
+            detail: tr("app.token.invalid_detail"),
+        };
+    }
+    if status.configured && status.valid == Some(true) {
+        let remaining = status
+            .remaining
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "?".into());
+        let limit = status
+            .limit
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "?".into());
+        return TokenBadge {
+            tone: TokenTone::Success,
+            title_key: "app.token.connected_title",
+            detail: format!("{remaining}/{limit} requests"),
+        };
+    }
+    if status.configured && status.valid.is_none() {
+        return TokenBadge {
+            tone: TokenTone::Warning,
+            title_key: "app.token.unknown_title",
+            detail: tr("app.token.unknown_detail"),
+        };
+    }
+    let detail = match (status.remaining, status.limit) {
+        (Some(remaining), Some(limit)) => format!("{remaining}/{limit} requests"),
+        _ => tr("app.token.hour_detail"),
+    };
+    TokenBadge {
+        tone: TokenTone::Warning,
+        title_key: "app.token.no_token_title",
+        detail,
+    }
+}
+
+/// Rótulo de artefato da v1: pasta, ZIP, ambos ou nenhum.
+pub fn artifact_label(item: &ScannedItem) -> String {
+    let mut values = Vec::new();
+    if item.local_dir.as_deref().is_some_and(|v| !v.is_empty()) {
+        values.push(tr("app.artifact.folder"));
+    }
+    if item.zip_path.as_deref().is_some_and(|v| !v.is_empty()) {
+        values.push(tr("app.artifact.zip"));
+    }
+    if values.is_empty() {
+        tr("app.artifact.none")
+    } else {
+        values.join(" + ")
+    }
+}
+
+/// Nomes que "Atualizar pendentes" deve processar: apenas a lista visível
+/// (filtro + busca), mapeados e com behind == true, como na v1.
+pub fn pending_update_names(
+    items: &[ScannedItem],
+    checked: &HashMap<String, CheckedItem>,
+    filter: Filter,
+    query: &str,
+) -> Vec<String> {
+    visible_rows(items, checked, filter, query)
+        .into_iter()
+        .filter(|item| {
+            item.mapped
+                && checked
+                    .get(&item.name)
+                    .is_some_and(|c| c.behind == Some(true) && c.error.is_none())
+        })
+        .map(|item| item.name)
+        .collect()
+}
+
+/// Resumo simples da última checagem (ISO 8601 → "YYYY-MM-DD HH:MM").
+pub fn format_last_check(value: Option<&str>) -> String {
+    let Some(raw) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return tr("app.library.last_check_never");
+    };
+    let formatted: String = raw
+        .chars()
+        .take_while(|c| *c != '+')
+        .take(16)
+        .collect::<String>()
+        .replace('T', " ");
+    format!("{}: {formatted}", tr("app.library.last_check"))
+}
+
+pub fn latest_check(items: &[ScannedItem]) -> Option<String> {
+    items
+        .iter()
+        .filter_map(|item| item.last_check.clone())
+        .max()
+}
+
 pub fn suggestion_query(item: &ScannedItem) -> String {
     item.suggested_repo
         .clone()
@@ -372,5 +493,73 @@ mod tests {
         assert!(!shortcut_allowed(true, "x", false, false));
         assert!(should_poll_log(true));
         assert!(!should_poll_log(false));
+    }
+
+    #[test]
+    fn token_badge_segue_precedencia_da_v1() {
+        pt_br();
+        let limited = token_badge(&TokenStatus {
+            configured: true,
+            valid: Some(true),
+            rate_limited: true,
+            ..TokenStatus::default()
+        });
+        assert_eq!(limited.tone, TokenTone::Warning);
+        assert_eq!(limited.title_key, "app.token.rate_limit_title");
+
+        let invalid = token_badge(&TokenStatus {
+            configured: true,
+            valid: Some(false),
+            ..TokenStatus::default()
+        });
+        assert_eq!(invalid.tone, TokenTone::Error);
+
+        let connected = token_badge(&TokenStatus {
+            configured: true,
+            valid: Some(true),
+            remaining: Some(4711),
+            limit: Some(5000),
+            ..TokenStatus::default()
+        });
+        assert_eq!(connected.tone, TokenTone::Success);
+        assert_eq!(connected.detail, "4711/5000 requests");
+
+        let no_token = token_badge(&TokenStatus::default());
+        assert_eq!(no_token.tone, TokenTone::Warning);
+        assert_eq!(no_token.title_key, "app.token.no_token_title");
+        assert!(no_token.detail.contains("60"));
+    }
+
+    #[test]
+    fn artifact_label_batch_and_last_check() {
+        pt_br();
+        let mut with_dir = item("a");
+        with_dir.local_dir = Some("/base/a".into());
+        assert_eq!(artifact_label(&with_dir), "pasta");
+        with_dir.zip_path = Some("/base/a.zip".into());
+        assert_eq!(artifact_label(&with_dir), "pasta + ZIP");
+        assert_eq!(artifact_label(&item("b")), "sem artefato");
+
+        let one = item("one");
+        let two = item("two");
+        let mut checked_map = HashMap::new();
+        let mut c1 = checked(&one, Some(true), None);
+        c1.behind = Some(true);
+        checked_map.insert("one".into(), c1);
+        let mut c2 = checked(&two, Some(false), None);
+        c2.behind = Some(false);
+        checked_map.insert("two".into(), c2);
+        assert_eq!(
+            pending_update_names(&[one.clone(), two.clone()], &checked_map, Filter::All, ""),
+            vec!["one".to_string()]
+        );
+        assert!(
+            pending_update_names(&[one.clone(), two], &checked_map, Filter::Ready, "").is_empty()
+        );
+        assert_eq!(
+            format_last_check(Some("2026-12-24T02:10:11.123Z")),
+            "última checagem: 2026-12-24 02:10"
+        );
+        assert_eq!(format_last_check(None), "nunca checado");
     }
 }

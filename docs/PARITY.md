@@ -35,9 +35,9 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
 | Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
 | Testes de API HTTP/auth/contrato | Python | 6 ✅ |
-| Testes de view-model/i18n/prefs/shortcuts do desktop | JS | 8 ✅ |
+| Testes de view-model/i18n/prefs/shortcuts/token/batch do desktop | JS | 10 ✅ |
 | Testes de bandeja SNI e instância única | — | 2 ✅ |
-| Total | 201 Python + 54 JS | **49 Rust** (em crescimento) |
+| Total | 201 Python + 54 JS | **51 Rust** |
 
 ## Frontend GPUI Kit 1.1.0
 
@@ -45,15 +45,17 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 |---|---|
 | Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
-| Shell: topbar, navegação Biblioteca/Atividade/Preferências, tema claro/escuro, status bar | ✅ |
-| Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover, status/cota no boot | ✅ |
-| Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, Checar, Atualizar/Reverter com confirmação | ✅ |
-| Tabela virtualizada | ✅ `DataTable` + `TableState` + `TableDelegate` (colunas, virtual scroll, células custom, ações por linha, labels de acessibilidade) |
-| Filtros + busca | ✅ Todos/Atualizar/Em dia + busca por nome/dono/repo (InputEvent → view-model puro) |
-| Fila "Para revisar" | ✅ itens sem dono/erro acima da coleção |
+| Alinhamento visual v1 (`docs/STYLEGUIDE.md`) | ✅ paleta escura/clara aplicada ao tema GPUI Kit, topbar 48px com marca/ícones, conexão GitHub e sync-state, página max 1280px, cards raio 8px, stat cards clicáveis (4), status-line tonal, `LiveRegion` oculto para anúncios |
+| Shell: topbar, navegação Biblioteca/Atividade/Preferências/Adicionar pasta, tema com ícone Sol/Lua | ✅ |
+| Preferências: switches Auto/Só-ZIP/Backup/Atalhos com descrições e tags de estado, card GitHub com token mascarado salvar/remover, status/cota, nota de segurança | ✅ |
+| Biblioteca: card Pasta em serviço (ícone/captions), Escanear (scan + check automático), status-line com progresso, 4 stat cards (filtros), Checar agora, Atualizar pendentes (lote), tag "sem backup", Atualizar/Reverter com confirmação | ✅ |
+| Tabela virtualizada | ✅ `DataTable` com 7 colunas da v1 (Repositório, Branch, Artefato, Local, Remoto, Estado, Ações), avatar/iniciais, ações por linha com ícones (checar/atualizar/reverter), labels de acessibilidade |
+| Filtros + busca | ✅ Todos/Atualizar/Em dia segmentados + busca com ícone por nome/dono/repo (InputEvent → view-model puro) |
+| Fila "Para revisar" | ✅ itens sem dono/erro acima da coleção, avatar, artefato, dica (erro/tentativas/sugestão), "Checar de novo" e mapeamento inline |
+| Atualizar pendentes em lote | ✅ `pending_update_names` (lista visível, mapeados e `behind`), atualiza em sequência + rescan/check final, notificação de sucesso/parcial |
 | Mapeamento inline + sugestões | ✅ URL/branch, sugestões da Search API clicáveis, salvar com rescan/check |
 | Progresso/toasts em tempo real | ✅ `ProgressBus::subscribe` via bridge Tokio→GPUI; `Progress` determinado/indeterminado + notificação de done/error |
-| Atividade: log virtualizado + polling só na view ativa | ✅ `v_virtual_list` + `LogBus`; polling 8s só enquanto `AppView::Activity` está ativa (cancelado ao sair) |
+| Atividade: log virtualizado + polling só na view ativa | ✅ página com header/descrição, card Log da operação, refresh icon-only, `v_virtual_list` + `LogBus`; polling 8s só enquanto `AppView::Activity` está ativa (cancelado ao sair) |
 | Atalhos globais E/C com opt-out | ✅ `KeyBinding` em contexto `GhWorkspace && !Input` (não dispara em campos de texto), switch "Atalhos de teclado" + `shortcut_allowed` testado |
 | i18n pt-BR | ✅ `rust-i18n` 4.2 + `locales/ui.yml` (pt-BR/en), `extend!(gpui_component)` e `set_locale("pt-BR")` |
 | Acessibilidade AccessKit | ✅ `accessibility_id`/`accessibility_label` em botões, inputs, switches e DataTable; `LiveRegion` para o status; `cell_label` na tabela |
