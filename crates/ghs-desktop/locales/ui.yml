@@ -286,6 +286,9 @@ app:
     batch_partial:
       pt-BR: atualizados,
       en: updated,
+    invalid_path:
+      pt-BR: 'Caminho inválido: deve começar com / ou ~'
+      en: 'Invalid path: must start with / or ~'
   table:
     repo:
       pt-BR: Repositório

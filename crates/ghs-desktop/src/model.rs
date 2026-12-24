@@ -188,6 +188,12 @@ pub fn should_poll_log(view_is_activity: bool) -> bool {
     view_is_activity
 }
 
+/// Equivalente ao `looksLikePath` da v1: caminho absoluto ou com `~`.
+pub fn looks_like_path(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.chars().count() > 1 && (trimmed.starts_with('/') || trimmed.starts_with('~'))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenTone {
     Success,
@@ -493,6 +499,11 @@ mod tests {
         assert!(!shortcut_allowed(true, "x", false, false));
         assert!(should_poll_log(true));
         assert!(!should_poll_log(false));
+        assert!(looks_like_path("/home/me/repos"));
+        assert!(looks_like_path("~/repos"));
+        assert!(!looks_like_path("repos"));
+        assert!(!looks_like_path("/"));
+        assert!(!looks_like_path(""));
     }
 
     #[test]

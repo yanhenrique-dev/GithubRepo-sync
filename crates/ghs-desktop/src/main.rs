@@ -21,8 +21,8 @@ use ghs_application::ports::SettingsStore;
 use ghs_application::{AppService, LogBus, ProgressBus};
 use ghs_desktop::model::{
     Filter, StatusKind, TokenTone, artifact_label, compute_counts, format_last_check, format_size,
-    latest_check, pending_update_names, review_rows, short_sha, shortcut_allowed, should_poll_log,
-    status_detail, status_kind, suggestion_query, token_badge, visible_rows,
+    latest_check, looks_like_path, pending_update_names, review_rows, short_sha, shortcut_allowed,
+    should_poll_log, status_detail, status_kind, suggestion_query, token_badge, visible_rows,
 };
 use ghs_desktop::prefs::{UiPrefs, load_prefs, save_prefs};
 use ghs_desktop::tr;
@@ -572,6 +572,7 @@ struct GithubRepoSyncApp {
     log_lines: Vec<String>,
     log_sizes: Rc<Vec<Size<Pixels>>>,
     log_task: Option<Task<()>>,
+    path_scan_task: Option<Task<()>>,
     tray_task: Option<Task<()>>,
     busy: bool,
     status: String,
@@ -672,6 +673,7 @@ impl GithubRepoSyncApp {
             log_lines: initial_logs,
             log_sizes: initial_log_sizes,
             log_task: None,
+            path_scan_task: None,
             tray_task: None,
             busy: false,
             status: tr("app.status.ready"),
@@ -694,6 +696,48 @@ impl GithubRepoSyncApp {
             }
         });
         app.subscriptions.push(search_sub);
+
+        let path_sub = cx.subscribe_in(
+            &app.path_input,
+            window,
+            |this, _input, event: &InputEvent, window, cx| {
+                if !matches!(event, InputEvent::Change) {
+                    return;
+                }
+                let value = this.path_input.read(cx).value().trim().to_string();
+                if value.is_empty() {
+                    this.path_scan_task = None;
+                    return;
+                }
+                if !looks_like_path(&value) {
+                    this.path_scan_task = None;
+                    this.status = tr("app.status.invalid_path");
+                    this.status_tone = NoticeTone::Warning;
+                    cx.notify();
+                    return;
+                }
+                if !this.auto_scan || value == this.base_path {
+                    return;
+                }
+                let runtime = this.runtime.clone();
+                this.path_scan_task = Some(cx.spawn_in(window, async move |this, cx| {
+                    let _ = runtime
+                        .spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(900)).await;
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if !this.auto_scan || this.busy {
+                            return;
+                        }
+                        if this.path_input.read(cx).value().trim() == value {
+                            this.run_scan(window, cx);
+                        }
+                    });
+                }));
+            },
+        );
+        app.subscriptions.push(path_sub);
 
         app.action_task = Some(cx.spawn_in(window, async move |this, cx| {
             let mut rx = action_rx;
@@ -978,6 +1022,7 @@ impl GithubRepoSyncApp {
     fn focus_path_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.view = AppView::Library;
         self.log_task = None;
+        self.path_scan_task = None;
         let handle = self.path_input.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
         cx.notify();
@@ -2835,9 +2880,18 @@ impl GithubRepoSyncApp {
                                             .checked(self.auto_scan)
                                             .accessibility_id("sw-auto")
                                             .accessibility_label(tr("app.settings.auto_title"))
-                                            .on_change(cx.listener(|this, checked, _, cx| {
+                                            .on_change(cx.listener(|this, checked, window, cx| {
                                                 this.auto_scan = *checked;
                                                 this.persist_prefs();
+                                                if this.auto_scan && !this.busy {
+                                                    let value =
+                                                        this.path_value(cx).trim().to_string();
+                                                    if looks_like_path(&value)
+                                                        && value != this.base_path
+                                                    {
+                                                        this.run_scan(window, cx);
+                                                    }
+                                                }
                                                 cx.notify();
                                             })),
                                     )

@@ -53,6 +53,7 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Filtros + busca | ✅ Todos/Atualizar/Em dia segmentados + busca com ícone por nome/dono/repo (InputEvent → view-model puro) |
 | Fila "Para revisar" | ✅ itens sem dono/erro acima da coleção, avatar, artefato, dica (erro/tentativas/sugestão), "Checar de novo" e mapeamento inline |
 | Atualizar pendentes em lote | ✅ `pending_update_names` (lista visível, mapeados e `behind`), atualiza em sequência + rescan/check final, notificação de sucesso/parcial |
+| Detecção automática ao colar caminho | ✅ `looks_like_path` + debounce 900ms no input de pasta quando Auto está ligado; caminho inválido vira status warning; toggle Auto ligado dispara scan imediato |
 | Mapeamento inline + sugestões | ✅ URL/branch, sugestões da Search API clicáveis, salvar com rescan/check |
 | Progresso/toasts em tempo real | ✅ `ProgressBus::subscribe` via bridge Tokio→GPUI; `Progress` determinado/indeterminado + notificação de done/error |
 | Atividade: log virtualizado + polling só na view ativa | ✅ página com header/descrição, card Log da operação, refresh icon-only, `v_virtual_list` + `LogBus`; polling 8s só enquanto `AppView::Activity` está ativa (cancelado ao sair) |
