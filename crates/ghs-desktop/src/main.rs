@@ -5,6 +5,8 @@
 //! Atividade e Preferências ligado ao backend Rust local.
 #![forbid(unsafe_code)]
 
+rust_i18n::i18n!("locales", fallback = "en");
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -16,16 +18,20 @@ use ghs_adapters::updater::FsArtifactUpdater;
 use ghs_application::ports::SettingsStore;
 use ghs_application::{AppService, LogBus, ProgressBus};
 use ghs_desktop::model::{
-    Filter, StatusKind, compute_counts, format_size, review_rows, short_sha, status_detail,
-    status_kind, suggestion_query, visible_rows,
+    Filter, StatusKind, compute_counts, format_size, review_rows, short_sha, shortcut_allowed,
+    status_detail, status_kind, suggestion_query, visible_rows,
 };
+use ghs_desktop::prefs::{UiPrefs, load_prefs, save_prefs};
+use ghs_desktop::tr;
 use ghs_domain::models::{CheckedItem, ProgressResponse, ScannedItem, Suggestion, TokenStatus};
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::component as gpui_component;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
     input::{Input, InputEvent, InputState},
     label::Label,
+    live_region::LiveRegion,
     notification::NotificationType,
     progress::Progress,
     switch::Switch,
@@ -34,6 +40,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+
+gpui_kit::actions!(ghs, [ScanShortcut, CheckShortcut]);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AppView {
@@ -68,12 +76,14 @@ impl LibraryTableDelegate {
             rows: Vec::new(),
             checked: HashMap::new(),
             columns: vec![
-                Column::new("repo", "Repositório").width(230.).sortable(),
-                Column::new("status", "Estado").width(140.),
-                Column::new("branch", "Branch").width(110.),
-                Column::new("local", "Local").width(85.),
-                Column::new("remote", "Remoto").width(85.),
-                Column::new("actions", "Ações").width(250.),
+                Column::new("repo", tr("app.table.repo"))
+                    .width(230.)
+                    .sortable(),
+                Column::new("status", tr("app.table.status")).width(140.),
+                Column::new("branch", tr("app.table.branch")).width(110.),
+                Column::new("local", tr("app.table.local")).width(85.),
+                Column::new("remote", tr("app.table.remote")).width(85.),
+                Column::new("actions", tr("app.table.actions")).width(250.),
             ],
             actions,
         }
@@ -166,7 +176,9 @@ impl TableDelegate for LibraryTableDelegate {
                     return Button::new(format!("row-map-{}", item.name))
                         .primary()
                         .small()
-                        .label("Mapear")
+                        .label(tr("app.actions.map"))
+                        .accessibility_id(format!("row-map-{}", item.name))
+                        .accessibility_label(format!("{} {}", tr("app.actions.map"), item.name))
                         .on_click(move |_, _, _| {
                             let _ = sender_map.send(TableAction::Map(name.clone()));
                         })
@@ -180,7 +192,9 @@ impl TableDelegate for LibraryTableDelegate {
                     Button::new(format!("row-update-{}", item.name))
                         .primary()
                         .small()
-                        .label("Atualizar")
+                        .label(tr("app.actions.update"))
+                        .accessibility_id(format!("row-update-{}", item.name))
+                        .accessibility_label(format!("{} {}", tr("app.actions.update"), item.name))
                         .on_click(move |_, _, _| {
                             let _ = sender_update.send(TableAction::Update(name_update.clone()));
                         }),
@@ -191,7 +205,13 @@ impl TableDelegate for LibraryTableDelegate {
                         Button::new(format!("row-rollback-{}", item.name))
                             .warning()
                             .small()
-                            .label("Reverter")
+                            .label(tr("app.actions.rollback"))
+                            .accessibility_id(format!("row-rollback-{}", item.name))
+                            .accessibility_label(format!(
+                                "{} {}",
+                                tr("app.actions.rollback"),
+                                item.name
+                            ))
                             .on_click(move |_, _, _| {
                                 let _ = sender_rollback
                                     .send(TableAction::Rollback(name_rollback.clone()));
@@ -222,6 +242,7 @@ impl TableDelegate for LibraryTableDelegate {
 struct GithubRepoSyncApp {
     service: Arc<AppService>,
     runtime: Arc<tokio::runtime::Runtime>,
+    focus_handle: FocusHandle,
     view: AppView,
     dark: bool,
     path_input: Entity<InputState>,
@@ -285,49 +306,54 @@ impl GithubRepoSyncApp {
                 .expect("tokio runtime"),
         );
         let token_status = TokenStatus::default();
+        let prefs = load_prefs();
+        let focus_handle = cx.focus_handle();
         let path_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Cole o caminho da pasta de repositórios…")
+            InputState::new(window, cx)
+                .placeholder(tr("app.path.placeholder"))
+                .default_value(prefs.base_path.clone())
         });
         let token_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("ghp_… ou github_pat_…")
+                .placeholder(tr("app.settings.token_placeholder"))
         });
         let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Buscar por nome, dono ou repo…"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("app.search.placeholder")));
         let map_url_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("https://github.com/owner/repo"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("app.map.url_placeholder")));
         let map_branch_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("branch (opcional)"));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("app.map.branch_placeholder")));
         let (action_tx, action_rx) = tokio::sync::mpsc::unbounded_channel::<TableAction>();
         let table_state =
             cx.new(|cx| TableState::new(LibraryTableDelegate::new(action_tx), window, cx));
         let mut app = Self {
             service,
             runtime,
+            focus_handle,
             view: AppView::Library,
-            dark: true,
+            dark: prefs.dark,
             path_input,
             token_input,
             search_input,
             map_url_input,
             map_branch_input,
-            base_path: String::new(),
+            base_path: prefs.base_path.clone(),
             rows: Vec::new(),
             checked: HashMap::new(),
             token_status,
-            auto_scan: true,
+            auto_scan: prefs.auto_scan,
             zip_only: false,
             backup: true,
-            shortcuts: true,
-            filter: Filter::All,
+            shortcuts: prefs.shortcuts,
+            filter: Filter::parse_str(&prefs.filter),
             search: String::new(),
             map_target: None,
             map_suggestions: Vec::new(),
             map_busy: false,
             progress: None,
             busy: false,
-            status: "Pronto.".to_string(),
+            status: tr("app.status.ready"),
             confirm: None,
             table_state,
             subscriptions: Vec::new(),
@@ -336,6 +362,7 @@ impl GithubRepoSyncApp {
             progress_task: None,
             map_task: None,
         };
+        window.focus(&app.focus_handle, cx);
 
         let search_sub = cx.subscribe(&app.search_input, |this, _input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -420,6 +447,36 @@ impl GithubRepoSyncApp {
         }
     }
 
+    fn persist_prefs(&self) {
+        let prefs = UiPrefs {
+            dark: self.dark,
+            auto_scan: self.auto_scan,
+            shortcuts: self.shortcuts,
+            base_path: self.base_path.clone(),
+            filter: self.filter.as_str().to_string(),
+        };
+        let _ = save_prefs(&prefs);
+    }
+
+    fn on_scan_shortcut(&mut self, _: &ScanShortcut, window: &mut Window, cx: &mut Context<Self>) {
+        if !shortcut_allowed(self.shortcuts, "e", false, false) {
+            return;
+        }
+        self.run_scan(window, cx);
+    }
+
+    fn on_check_shortcut(
+        &mut self,
+        _: &CheckShortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !shortcut_allowed(self.shortcuts, "c", false, false) {
+            return;
+        }
+        self.run_check(window, cx);
+    }
+
     fn show(
         &mut self,
         window: &mut Window,
@@ -441,7 +498,7 @@ impl GithubRepoSyncApp {
     ) {
         if event.active {
             if let Some(name) = &event.name {
-                self.status = format!("Baixando {name}…");
+                self.status = format!("{} {name}…", tr("app.progress.downloading"));
             }
             self.progress = Some(event);
         } else {
@@ -451,7 +508,11 @@ impl GithubRepoSyncApp {
                         window.push_notification(
                             (
                                 NotificationType::Success,
-                                format!("Download de {name} concluído."),
+                                format!(
+                                    "{} {name} {}",
+                                    tr("app.status.download_done"),
+                                    tr("app.status.download_done_suffix")
+                                ),
                             ),
                             cx,
                         );
@@ -462,7 +523,11 @@ impl GithubRepoSyncApp {
                         window.push_notification(
                             (
                                 NotificationType::Error,
-                                format!("Download de {name} falhou."),
+                                format!(
+                                    "{} {name} {}",
+                                    tr("app.status.download_failed"),
+                                    tr("app.status.download_failed_suffix")
+                                ),
                             ),
                             cx,
                         );
@@ -502,12 +567,12 @@ impl GithubRepoSyncApp {
                 window,
                 cx,
                 NotificationType::Warning,
-                "Informe o caminho da pasta.",
+                tr("app.status.path_required"),
             );
             return;
         }
         self.busy = true;
-        self.status = "Escaneando…".to_string();
+        self.status = tr("app.status.scanning").to_string();
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -532,6 +597,7 @@ impl GithubRepoSyncApp {
                         this.base_path = scan.path.clone();
                         this.zip_only = scan.zip_only;
                         this.backup = scan.backup;
+                        this.persist_prefs();
                         let checked = check
                             .map(|response| {
                                 response
@@ -543,11 +609,12 @@ impl GithubRepoSyncApp {
                             .unwrap_or_default();
                         let count = scan.items.len();
                         this.apply_rows(scan.items, checked, cx);
-                        this.status = format!("{count} repositório(s) em {}", scan.path);
+                        this.status =
+                            format!("{count} {} {}", tr("app.status.items_suffix"), scan.path);
                         window.push_notification(
                             (
                                 NotificationType::Success,
-                                format!("Scan concluído: {count} item(ns)."),
+                                format!("{}: {count} item(ns).", tr("app.status.scan_done")),
                             ),
                             cx,
                         );
@@ -558,7 +625,7 @@ impl GithubRepoSyncApp {
                         window.push_notification((NotificationType::Error, message), cx);
                     }
                     Err(_) => {
-                        this.status = "Tarefa cancelada".to_string();
+                        this.status = tr("app.status.cancelled").to_string();
                     }
                 }
                 cx.notify();
@@ -573,12 +640,12 @@ impl GithubRepoSyncApp {
                 window,
                 cx,
                 NotificationType::Warning,
-                "Escaneie uma pasta primeiro.",
+                tr("app.status.scan_first"),
             );
             return;
         }
         self.busy = true;
-        self.status = "Checando GitHub…".to_string();
+        self.status = tr("app.status.checking").to_string();
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -599,11 +666,14 @@ impl GithubRepoSyncApp {
                             .collect();
                         let rows = this.rows.clone();
                         this.apply_rows(rows, checked, cx);
-                        this.status = format!("Check: {count} repo(s), {errors} erro(s).");
+                        this.status = format!(
+                            "{}: {count} repo(s), {errors} erro(s).",
+                            tr("app.status.check_done")
+                        );
                         window.push_notification(
                             (
                                 NotificationType::Success,
-                                format!("Check concluído: {count} repo(s)."),
+                                format!("{}: {count} repo(s).", tr("app.status.check_done")),
                             ),
                             cx,
                         );
@@ -613,7 +683,7 @@ impl GithubRepoSyncApp {
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
-                        this.status = "Tarefa cancelada".to_string();
+                        this.status = tr("app.status.cancelled").to_string();
                     }
                 }
                 cx.notify();
@@ -624,7 +694,7 @@ impl GithubRepoSyncApp {
     fn run_update(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.effective_path(cx);
         self.busy = true;
-        self.status = format!("Atualizando {name}…");
+        self.status = format!("{} {name}…", tr("app.status.updating"));
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -651,9 +721,12 @@ impl GithubRepoSyncApp {
                             this.apply_rows(rows, checked, cx);
                         }
                         let short = short_sha(Some(&updated.remote_sha));
-                        this.status = format!("{name} atualizado para {short}.");
+                        this.status = format!("{name} {} {short}.", tr("app.status.update_done"));
                         window.push_notification(
-                            (NotificationType::Success, format!("{name} atualizado.")),
+                            (
+                                NotificationType::Success,
+                                format!("{name} {}.", tr("app.status.update_done")),
+                            ),
                             cx,
                         );
                     }
@@ -662,7 +735,7 @@ impl GithubRepoSyncApp {
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
-                        this.status = "Tarefa cancelada".to_string();
+                        this.status = tr("app.status.cancelled").to_string();
                     }
                 }
                 cx.notify();
@@ -673,7 +746,7 @@ impl GithubRepoSyncApp {
     fn run_rollback(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.effective_path(cx);
         self.busy = true;
-        self.status = format!("Revertendo {name}…");
+        self.status = format!("{} {name}…", tr("app.status.rolling_back"));
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -695,11 +768,11 @@ impl GithubRepoSyncApp {
                             let checked = this.checked.clone();
                             this.apply_rows(rows, checked, cx);
                         }
-                        this.status = format!("{name} revertido.");
+                        this.status = format!("{name} {}.", tr("app.status.rollback_done"));
                         window.push_notification(
                             (
                                 NotificationType::Success,
-                                format!("{name} revertido para o backup."),
+                                format!("{name} {}.", tr("app.status.rollback_done")),
                             ),
                             cx,
                         );
@@ -709,7 +782,7 @@ impl GithubRepoSyncApp {
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
-                        this.status = "Tarefa cancelada".to_string();
+                        this.status = tr("app.status.cancelled").to_string();
                     }
                 }
                 cx.notify();
@@ -773,7 +846,7 @@ impl GithubRepoSyncApp {
                 window,
                 cx,
                 NotificationType::Warning,
-                "Informe a URL do GitHub.",
+                tr("app.status.url_required"),
             );
             return;
         }
@@ -792,7 +865,7 @@ impl GithubRepoSyncApp {
             self.base_path.clone()
         };
         self.busy = true;
-        self.status = format!("Salvando mapeamento de {name}…");
+        self.status = format!("{} {name}…", tr("app.status.saving_map"));
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -828,11 +901,11 @@ impl GithubRepoSyncApp {
                         this.map_target = None;
                         this.map_suggestions.clear();
                         this.apply_rows(scan.items, checked, cx);
-                        this.status = format!("Mapeamento de {name} salvo.");
+                        this.status = format!("{name}: {}", tr("app.status.map_saved"));
                         window.push_notification(
                             (
                                 NotificationType::Success,
-                                format!("{name} mapeado para GitHub."),
+                                format!("{name} {}.", tr("app.status.map_saved")),
                             ),
                             cx,
                         );
@@ -842,7 +915,7 @@ impl GithubRepoSyncApp {
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
-                        this.status = "Tarefa cancelada".to_string();
+                        this.status = tr("app.status.cancelled").to_string();
                     }
                 }
                 cx.notify();
@@ -883,7 +956,7 @@ impl GithubRepoSyncApp {
                 window,
                 cx,
                 NotificationType::Warning,
-                "Cole um token antes de salvar.",
+                tr("app.status.token_required"),
             );
             return;
         }
@@ -902,7 +975,7 @@ impl GithubRepoSyncApp {
                     Ok(Ok((_, status))) => {
                         this.token_status = status;
                         window.push_notification(
-                            (NotificationType::Success, "Token salvo em .env local."),
+                            (NotificationType::Success, tr("app.status.token_saved")),
                             cx,
                         );
                     }
@@ -928,7 +1001,7 @@ impl GithubRepoSyncApp {
                     Ok(Ok(_)) => {
                         this.token_status = TokenStatus::default();
                         window.push_notification(
-                            (NotificationType::Success, "Token removido do .env local."),
+                            (NotificationType::Success, tr("app.status.token_removed")),
                             cx,
                         );
                     }
@@ -943,8 +1016,12 @@ impl GithubRepoSyncApp {
     }
 
     fn render_topbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let nav_button = |id: &'static str, label: &'static str, view: AppView, active: AppView| {
-            let button = Button::new(id).label(label).small();
+        let nav_button = |id: &'static str, label: String, view: AppView, active: AppView| {
+            let button = Button::new(id)
+                .label(label.clone())
+                .accessibility_id(id)
+                .accessibility_label(label)
+                .small();
             let button = if active == view {
                 button.primary()
             } else {
@@ -980,19 +1057,19 @@ impl GithubRepoSyncApp {
                     .gap_2()
                     .child(nav_button(
                         "nav-library",
-                        "Biblioteca",
+                        tr("app.nav.library"),
                         AppView::Library,
                         self.view,
                     ))
                     .child(nav_button(
                         "nav-activity",
-                        "Atividade",
+                        tr("app.nav.activity"),
                         AppView::Activity,
                         self.view,
                     ))
                     .child(nav_button(
                         "nav-settings",
-                        "Preferências",
+                        tr("app.nav.settings"),
                         AppView::Settings,
                         self.view,
                     )),
@@ -1002,7 +1079,17 @@ impl GithubRepoSyncApp {
                     Button::new("toggle-theme")
                         .ghost()
                         .small()
-                        .label(if self.dark { "Claro" } else { "Escuro" })
+                        .label(if self.dark {
+                            tr("app.theme.light")
+                        } else {
+                            tr("app.theme.dark")
+                        })
+                        .accessibility_id("toggle-theme")
+                        .accessibility_label(if self.dark {
+                            tr("app.theme.light")
+                        } else {
+                            tr("app.theme.dark")
+                        })
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.dark = !this.dark;
                             let mode = if this.dark {
@@ -1011,6 +1098,7 @@ impl GithubRepoSyncApp {
                                 gpui_kit::component::ThemeMode::Light
                             };
                             gpui_kit::component::Theme::change(mode, Some(window), cx);
+                            this.persist_prefs();
                             cx.notify();
                         })),
                 ),
@@ -1023,9 +1111,11 @@ impl GithubRepoSyncApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let filter_button = |filter: Filter, label: String| {
-            let button = Button::new(format!("filter-{}", filter.label()))
+            let button = Button::new(format!("filter-{}", filter.as_str()))
                 .small()
-                .label(label);
+                .label(label.clone())
+                .accessibility_id(format!("filter-{}", filter.as_str()))
+                .accessibility_label(label);
             let button = if self.filter == filter {
                 button.primary()
             } else {
@@ -1033,6 +1123,7 @@ impl GithubRepoSyncApp {
             };
             button.on_click(cx.listener(move |this, _, _, cx| {
                 this.filter = filter;
+                this.persist_prefs();
                 this.sync_table(cx);
                 cx.notify();
             }))
@@ -1041,24 +1132,30 @@ impl GithubRepoSyncApp {
             .gap_2()
             .items_center()
             .flex_wrap()
-            .child(Input::new(&self.search_input).cleanable(true).w(px(260.)))
+            .child(
+                Input::new(&self.search_input)
+                    .cleanable(true)
+                    .aria_label(tr("app.search.placeholder"))
+                    .accessibility_id("search-input")
+                    .w(px(260.)),
+            )
             .child(filter_button(
                 Filter::All,
-                format!("Todos ({})", counts.all),
+                format!("{} ({})", tr("app.filter.all"), counts.all),
             ))
             .child(filter_button(
                 Filter::Behind,
-                format!("Atualizar ({})", counts.behind),
+                format!("{} ({})", tr("app.filter.behind"), counts.behind),
             ))
             .child(filter_button(
                 Filter::Ready,
-                format!("Em dia ({})", counts.ready),
+                format!("{} ({})", tr("app.filter.ready"), counts.ready),
             ))
-            .child(
-                Tag::danger()
-                    .small()
-                    .child(format!("Revisar: {}", counts.review)),
-            )
+            .child(Tag::danger().small().child(format!(
+                "{}: {}",
+                tr("app.filter.review"),
+                counts.review
+            )))
     }
 
     fn render_map_form(&self, name: &str, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1075,10 +1172,18 @@ impl GithubRepoSyncApp {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Input::new(&self.map_url_input).cleanable(true).flex_1())
+                    .child(
+                        Input::new(&self.map_url_input)
+                            .cleanable(true)
+                            .aria_label(tr("app.map.url_placeholder"))
+                            .accessibility_id("map-url-input")
+                            .flex_1(),
+                    )
                     .child(
                         Input::new(&self.map_branch_input)
                             .cleanable(true)
+                            .aria_label(tr("app.map.branch_placeholder"))
+                            .accessibility_id("map-branch-input")
                             .w(px(170.)),
                     ),
             )
@@ -1092,10 +1197,12 @@ impl GithubRepoSyncApp {
                             .ghost()
                             .small()
                             .label(if self.map_busy {
-                                "Buscando sugestões…"
+                                tr("app.actions.searching")
                             } else {
-                                "Buscar sugestões"
+                                tr("app.actions.search_suggestions")
                             })
+                            .accessibility_id("map-suggest")
+                            .accessibility_label(tr("app.actions.search_suggestions"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.fetch_suggestions(&name_suggest, window, cx);
                             })),
@@ -1104,7 +1211,9 @@ impl GithubRepoSyncApp {
                         Button::new("map-save")
                             .primary()
                             .small()
-                            .label("Salvar mapeamento")
+                            .label(tr("app.actions.save_map"))
+                            .accessibility_id("map-save")
+                            .accessibility_label(tr("app.actions.save_map"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.save_map(name_save.clone(), window, cx);
                             })),
@@ -1113,7 +1222,9 @@ impl GithubRepoSyncApp {
                         Button::new("map-cancel")
                             .ghost()
                             .small()
-                            .label("Cancelar")
+                            .label(tr("app.actions.cancel"))
+                            .accessibility_id("map-cancel")
+                            .accessibility_label(tr("app.actions.cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.map_target = None;
                                 this.map_suggestions.clear();
@@ -1143,6 +1254,8 @@ impl GithubRepoSyncApp {
                             .ghost()
                             .small()
                             .label(format!("{label}{detail}"))
+                            .accessibility_id(format!("suggestion-{index}"))
+                            .accessibility_label(format!("{label}{detail}"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.map_url_input.update(cx, |state, cx| {
                                     state.set_value(url.clone(), window, cx);
@@ -1155,7 +1268,7 @@ impl GithubRepoSyncApp {
                     v_flex()
                         .gap_1()
                         .child(
-                            Label::new("Sugestões do GitHub")
+                            Label::new(tr("app.map.suggestions_title"))
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground),
                         )
@@ -1208,7 +1321,21 @@ impl GithubRepoSyncApp {
                                 Button::new(format!("review-map-{}", item.name))
                                     .primary()
                                     .small()
-                                    .label(if is_open { "Fechar mapa" } else { "Mapear" })
+                                    .label(if is_open {
+                                        tr("app.actions.close_map")
+                                    } else {
+                                        tr("app.actions.map")
+                                    })
+                                    .accessibility_id(format!("review-map-{}", item.name))
+                                    .accessibility_label(format!(
+                                        "{} {}",
+                                        if is_open {
+                                            tr("app.actions.close_map")
+                                        } else {
+                                            tr("app.actions.map")
+                                        },
+                                        item.name
+                                    ))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if this.map_target.as_deref() == Some(name_map.as_str()) {
                                             this.map_target = None;
@@ -1242,9 +1369,9 @@ impl GithubRepoSyncApp {
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(Label::new("Nenhum repositório escaneado ainda.").text_lg())
+                .child(Label::new(tr("app.library.empty_title")).text_lg())
                 .child(
-                    Label::new("Informe a pasta acima e clique em Escanear.")
+                    Label::new(tr("app.library.empty_body"))
                         .text_color(cx.theme().muted_foreground),
                 )
                 .into_any_element()
@@ -1254,12 +1381,12 @@ impl GithubRepoSyncApp {
                 .items_center()
                 .justify_center()
                 .gap_2()
-                .child(Label::new("Nenhum repositório corresponde ao filtro.").text_lg())
+                .child(Label::new(tr("app.library.no_match_title")).text_lg())
                 .child(
                     Button::new("clear-filter")
                         .ghost()
                         .small()
-                        .label("Limpar filtro")
+                        .label(tr("app.actions.clear_filter"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.filter = Filter::All;
                             this.search.clear();
@@ -1279,7 +1406,8 @@ impl GithubRepoSyncApp {
                 .child(
                     DataTable::new(&self.table_state)
                         .stripe(true)
-                        .accessibility_label("Repositórios"),
+                        .accessibility_id("repo-table")
+                        .accessibility_label(tr("app.table.accessibility")),
                 )
                 .into_any_element()
         };
@@ -1293,18 +1421,31 @@ impl GithubRepoSyncApp {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Input::new(&self.path_input).cleanable(true).flex_1())
+                    .child(
+                        Input::new(&self.path_input)
+                            .cleanable(true)
+                            .aria_label(tr("app.path.placeholder"))
+                            .accessibility_id("path-input")
+                            .flex_1(),
+                    )
                     .child(
                         Button::new("scan")
                             .primary()
-                            .label("Escanear")
+                            .label(tr("app.actions.scan"))
+                            .accessibility_id("scan")
+                            .accessibility_label(tr("app.actions.scan"))
                             .loading(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.run_scan(window, cx))),
                     )
                     .child(
-                        Button::new("check").ghost().label("Checar").on_click(
-                            cx.listener(|this, _, window, cx| this.run_check(window, cx)),
-                        ),
+                        Button::new("check")
+                            .ghost()
+                            .label(tr("app.actions.check"))
+                            .accessibility_id("check")
+                            .accessibility_label(tr("app.actions.check"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.run_check(window, cx)),
+                            ),
                     ),
             )
             .when_some(self.progress.clone(), |el, progress| {
@@ -1331,7 +1472,10 @@ impl GithubRepoSyncApp {
                             h_flex()
                                 .justify_between()
                                 .items_center()
-                                .child(Label::new(format!("Baixando {name}…")))
+                                .child(Label::new(format!(
+                                    "{} {name}…",
+                                    tr("app.progress.downloading")
+                                )))
                                 .child(
                                     Label::new(detail)
                                         .text_xs()
@@ -1348,16 +1492,16 @@ impl GithubRepoSyncApp {
             .when_some(self.confirm.clone(), |el, pending| {
                 let (title, detail) = match &pending {
                     ConfirmAction::Update(name) => (
-                        format!("Confirmar atualização de {name}?"),
+                        format!("{} {name}?", tr("app.confirm.update_title")),
                         if self.backup {
-                            "Backup .bak será criado para permitir reversão.".to_string()
+                            tr("app.confirm.backup_on").to_string()
                         } else {
-                            "Backup desligado: sem reversão após atualizar.".to_string()
+                            tr("app.confirm.backup_off").to_string()
                         },
                     ),
                     ConfirmAction::Rollback(name) => (
-                        format!("Confirmar reversão de {name}?"),
-                        "O conteúdo atual será trocado pelo backup mais antigo.".to_string(),
+                        format!("{} {name}?", tr("app.confirm.rollback_title")),
+                        tr("app.confirm.rollback_detail").to_string(),
                     ),
                 };
                 el.child(
@@ -1384,7 +1528,9 @@ impl GithubRepoSyncApp {
                                     Button::new("confirm-cancel")
                                         .ghost()
                                         .small()
-                                        .label("Cancelar")
+                                        .label(tr("app.actions.cancel"))
+                                        .accessibility_id("confirm-cancel")
+                                        .accessibility_label(tr("app.actions.cancel"))
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.confirm = None;
                                             cx.notify();
@@ -1394,7 +1540,9 @@ impl GithubRepoSyncApp {
                                     Button::new("confirm-ok")
                                         .primary()
                                         .small()
-                                        .label("Confirmar")
+                                        .label(tr("app.actions.confirm"))
+                                        .accessibility_id("confirm-ok")
+                                        .accessibility_label(tr("app.actions.confirm"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             match this.confirm.take() {
                                                 Some(ConfirmAction::Update(name)) => {
@@ -1427,7 +1575,14 @@ impl GithubRepoSyncApp {
                         .border_1()
                         .border_color(cx.theme().border)
                         .bg(cx.theme().group_box)
-                        .child(Label::new(format!("Para revisar ({})", review.len())).text_lg())
+                        .child(
+                            Label::new(format!(
+                                "{} ({})",
+                                tr("app.library.review_title"),
+                                review.len()
+                            ))
+                            .text_lg(),
+                        )
                         .children(review_elements),
                 )
             })
@@ -1438,8 +1593,9 @@ impl GithubRepoSyncApp {
         let lines = self.service.log_lines().lines;
         let mut log = v_flex().gap_1().w_full();
         if lines.is_empty() {
-            log = log
-                .child(Label::new("Sem atividade ainda.").text_color(cx.theme().muted_foreground));
+            log = log.child(
+                Label::new(tr("app.activity.empty")).text_color(cx.theme().muted_foreground),
+            );
         } else {
             for line in lines {
                 log = log.child(Label::new(line).text_xs().text_color(cx.theme().foreground));
@@ -1454,12 +1610,14 @@ impl GithubRepoSyncApp {
                 h_flex()
                     .items_center()
                     .justify_between()
-                    .child(Label::new("Atividade").text_lg())
+                    .child(Label::new(tr("app.nav.activity")).text_lg())
                     .child(
                         Button::new("refresh-log")
                             .ghost()
                             .small()
-                            .label("Atualizar")
+                            .label(tr("app.actions.refresh"))
+                            .accessibility_id("refresh-log")
+                            .accessibility_label(tr("app.actions.refresh"))
                             .on_click(cx.listener(|_this, _, _, cx| cx.notify())),
                     ),
             )
@@ -1486,7 +1644,7 @@ impl GithubRepoSyncApp {
             .gap_3()
             .p_4()
             .overflow_y_scroll()
-            .child(Label::new("Preferências").text_lg())
+            .child(Label::new(tr("app.nav.settings")).text_lg())
             .child(
                 v_flex()
                     .gap_3()
@@ -1500,57 +1658,75 @@ impl GithubRepoSyncApp {
                             .items_center()
                             .justify_between()
                             .child(
-                                v_flex().child(Label::new("Detecção automática")).child(
-                                    Label::new("Escanear e checar ao iniciar um scan.")
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground),
-                                ),
+                                v_flex()
+                                    .child(Label::new(tr("app.settings.auto_title")))
+                                    .child(
+                                        Label::new(tr("app.settings.auto_body"))
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground),
+                                    ),
                             )
-                            .child(Switch::new("sw-auto").checked(self.auto_scan).on_change(
-                                cx.listener(|this, checked, _, cx| {
-                                    this.auto_scan = *checked;
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(
+                                Switch::new("sw-auto")
+                                    .checked(self.auto_scan)
+                                    .accessibility_id("sw-auto")
+                                    .accessibility_label(tr("app.settings.auto_title"))
+                                    .on_change(cx.listener(|this, checked, _, cx| {
+                                        this.auto_scan = *checked;
+                                        this.persist_prefs();
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
                         h_flex()
                             .items_center()
                             .justify_between()
-                            .child(Label::new("Modo somente ZIP"))
-                            .child(Switch::new("sw-mode").checked(self.zip_only).on_change(
-                                cx.listener(|this, checked, _, cx| {
-                                    this.zip_only = *checked;
-                                    let value = *checked;
-                                    this.apply_flag(cx, "zip_only", value);
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(Label::new(tr("app.settings.mode_title")))
+                            .child(
+                                Switch::new("sw-mode")
+                                    .checked(self.zip_only)
+                                    .accessibility_id("sw-mode")
+                                    .accessibility_label(tr("app.settings.mode_title"))
+                                    .on_change(cx.listener(|this, checked, _, cx| {
+                                        this.zip_only = *checked;
+                                        let value = *checked;
+                                        this.apply_flag(cx, "zip_only", value);
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
                         h_flex()
                             .items_center()
                             .justify_between()
-                            .child(Label::new("Backup antes de trocar"))
-                            .child(Switch::new("sw-backup").checked(self.backup).on_change(
-                                cx.listener(|this, checked, _, cx| {
-                                    this.backup = *checked;
-                                    let value = *checked;
-                                    this.apply_flag(cx, "backup", value);
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(Label::new(tr("app.settings.backup_title")))
+                            .child(
+                                Switch::new("sw-backup")
+                                    .checked(self.backup)
+                                    .accessibility_id("sw-backup")
+                                    .accessibility_label(tr("app.settings.backup_title"))
+                                    .on_change(cx.listener(|this, checked, _, cx| {
+                                        this.backup = *checked;
+                                        let value = *checked;
+                                        this.apply_flag(cx, "backup", value);
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
                         h_flex()
                             .items_center()
                             .justify_between()
-                            .child(Label::new("Atalhos de teclado (E/C)"))
+                            .child(Label::new(tr("app.settings.shortcuts_title")))
                             .child(
                                 Switch::new("sw-shortcuts")
                                     .checked(self.shortcuts)
+                                    .accessibility_id("sw-shortcuts")
+                                    .accessibility_label(tr("app.settings.shortcuts_title"))
                                     .on_change(cx.listener(|this, checked, _, cx| {
                                         this.shortcuts = *checked;
+                                        this.persist_prefs();
                                         cx.notify();
                                     })),
                             ),
@@ -1568,29 +1744,35 @@ impl GithubRepoSyncApp {
                         h_flex()
                             .items_center()
                             .justify_between()
-                            .child(Label::new("Conexão com o GitHub"))
+                            .child(Label::new(tr("app.settings.github_title")))
                             .child(Tag::info().small().child(if self.token_status.configured {
-                                "Token configurado"
+                                tr("app.settings.token_configured")
                             } else {
-                                "Sem token (60/h)"
+                                tr("app.settings.no_token")
                             })),
                     )
                     .child(
-                        Label::new(
-                            "Cole um token só-leitura; ele fica no .env local desta máquina.",
-                        )
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
+                        Label::new(tr("app.settings.token_hint"))
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
                     )
                     .child(
                         h_flex()
                             .gap_2()
                             .items_center()
-                            .child(Input::new(&self.token_input).cleanable(true).flex_1())
+                            .child(
+                                Input::new(&self.token_input)
+                                    .cleanable(true)
+                                    .aria_label(tr("app.settings.github_title"))
+                                    .accessibility_id("token-input")
+                                    .flex_1(),
+                            )
                             .child(
                                 Button::new("save-token")
                                     .primary()
-                                    .label("Salvar")
+                                    .label(tr("app.actions.save"))
+                                    .accessibility_id("save-token")
+                                    .accessibility_label(tr("app.actions.save"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.save_token(window, cx);
                                     })),
@@ -1598,7 +1780,9 @@ impl GithubRepoSyncApp {
                             .child(
                                 Button::new("remove-token")
                                     .ghost()
-                                    .label("Remover")
+                                    .label(tr("app.actions.remove"))
+                                    .accessibility_id("remove-token")
+                                    .accessibility_label(tr("app.actions.remove"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.remove_token(window, cx);
                                     })),
@@ -1617,6 +1801,10 @@ impl Render for GithubRepoSyncApp {
         };
         v_flex()
             .size_full()
+            .track_focus(&self.focus_handle)
+            .key_context("GhWorkspace")
+            .on_action(cx.listener(Self::on_scan_shortcut))
+            .on_action(cx.listener(Self::on_check_shortcut))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_topbar(cx))
@@ -1629,12 +1817,12 @@ impl Render for GithubRepoSyncApp {
                     .justify_between()
                     .border_t(px(1.))
                     .border_color(cx.theme().border)
-                    .child(Label::new(self.status.clone()).text_xs())
+                    .child(LiveRegion::new("app-status", self.status.clone()).text_xs())
                     .child(
                         Label::new(if self.busy {
-                            "Trabalhando…"
+                            tr("app.status.working")
                         } else {
-                            "Pronto"
+                            tr("app.status.ready")
                         })
                         .text_xs()
                         .text_color(cx.theme().muted_foreground),
@@ -1645,8 +1833,20 @@ impl Render for GithubRepoSyncApp {
 
 fn main() {
     application().with_assets(assets::Assets).run(|cx| {
+        rust_i18n::extend!(gpui_component);
+        gpui_component::set_locale("pt-BR");
         init(cx);
-        gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
+        cx.bind_keys([
+            KeyBinding::new("e", ScanShortcut, Some("GhWorkspace && !Input")),
+            KeyBinding::new("c", CheckShortcut, Some("GhWorkspace && !Input")),
+        ]);
+        let prefs = load_prefs();
+        let mode = if prefs.dark {
+            gpui_component::ThemeMode::Dark
+        } else {
+            gpui_component::ThemeMode::Light
+        };
+        gpui_component::Theme::change(mode, None, cx);
         open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| GithubRepoSyncApp::new(window, cx))
         })

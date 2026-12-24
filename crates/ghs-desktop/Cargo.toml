@@ -18,4 +18,8 @@ gpui-kit = "=1.1.0"
 ghs-adapters = { path = "../ghs-adapters" }
 ghs-application = { path = "../ghs-application" }
 ghs-domain = { path = "../ghs-domain" }
+rust-i18n = "4.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
 tokio = { workspace = true }

@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use ghs_domain::models::{CheckedItem, ScannedItem};
 
+use crate::tr;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filter {
     All,
@@ -10,11 +12,27 @@ pub enum Filter {
 }
 
 impl Filter {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::All => "Todos",
-            Self::Behind => "Atualizar",
-            Self::Ready => "Em dia",
+            Self::All => tr("app.filter.all"),
+            Self::Behind => tr("app.filter.behind"),
+            Self::Ready => tr("app.filter.ready"),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Behind => "behind",
+            Self::Ready => "ready",
+        }
+    }
+
+    pub fn parse_str(value: &str) -> Self {
+        match value {
+            "behind" => Self::Behind,
+            "ready" => Self::Ready,
+            _ => Self::All,
         }
     }
 }
@@ -29,13 +47,13 @@ pub enum StatusKind {
 }
 
 impl StatusKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Error => "Erro",
-            Self::Unmapped => "Sem dono",
-            Self::Behind => "Atualizar",
-            Self::Ready => "Em dia",
-            Self::Pending => "Aguardando check",
+            Self::Error => tr("app.status_kind.error"),
+            Self::Unmapped => tr("app.status_kind.unmapped"),
+            Self::Behind => tr("app.status_kind.behind"),
+            Self::Ready => tr("app.status_kind.ready"),
+            Self::Pending => tr("app.status_kind.pending"),
         }
     }
 }
@@ -70,12 +88,21 @@ pub fn status_detail(item: &ScannedItem, checked: Option<&CheckedItem>) -> Strin
         return error.to_string();
     }
     match status_kind(item, checked) {
-        StatusKind::Unmapped => "Mapear repositório".to_string(),
-        StatusKind::Behind => "Commit remoto diferente".to_string(),
-        StatusKind::Ready => "Commit verificado".to_string(),
-        StatusKind::Pending => "Comparar com GitHub".to_string(),
-        StatusKind::Error => "Revisar atividade".to_string(),
+        StatusKind::Unmapped => tr("app.status_detail.unmapped"),
+        StatusKind::Behind => tr("app.status_detail.behind"),
+        StatusKind::Ready => tr("app.status_detail.ready"),
+        StatusKind::Pending => tr("app.status_detail.pending"),
+        StatusKind::Error => tr("app.status_detail.error"),
     }
+}
+
+/// Regra dos atalhos globais E/C (equivalente à v1): opt-out, sem modificador,
+/// sem repetição e nunca dentro de campo de texto.
+pub fn shortcut_allowed(enabled: bool, key: &str, has_modifier: bool, in_text_input: bool) -> bool {
+    enabled
+        && !has_modifier
+        && !in_text_input
+        && matches!(key.to_ascii_lowercase().as_str(), "e" | "c")
 }
 
 pub fn is_review_row(item: &ScannedItem, checked: Option<&CheckedItem>) -> bool {
@@ -224,8 +251,13 @@ mod tests {
         c
     }
 
+    fn pt_br() {
+        rust_i18n::set_locale("pt-BR");
+    }
+
     #[test]
     fn format_size_porta_testes_js() {
+        pt_br();
         assert_eq!(format_size(Some(0.0)), "0 B");
         assert_eq!(format_size(Some(1.0)), "1 B");
         assert_eq!(format_size(Some(1024.0)), "1,0 KB");
@@ -240,6 +272,7 @@ mod tests {
 
     #[test]
     fn short_sha_and_status_precedence() {
+        pt_br();
         assert_eq!(short_sha(Some("0123456789abcdef")), "0123456");
         assert_eq!(short_sha(None), "—");
         let mut unmapped = item("x");
@@ -261,6 +294,7 @@ mod tests {
 
     #[test]
     fn counts_review_and_attention_count_once() {
+        pt_br();
         let mapped = item("ok");
         let mut unmapped_err = item("ruim");
         unmapped_err.mapped = false;
@@ -301,6 +335,7 @@ mod tests {
 
     #[test]
     fn filters_and_search() {
+        pt_br();
         let a = item("Alpha");
         let mut b = item("beta");
         b.mapped = false;
@@ -317,5 +352,18 @@ mod tests {
         );
         assert_eq!(visible_rows(&rows, &checks, Filter::All, "BETA").len(), 1);
         assert_eq!(suggestion_query(&b), "beta");
+        assert_eq!(Filter::Behind.label(), "Atualizar");
+        assert_eq!(StatusKind::Error.label(), "Erro");
+        assert_eq!(status_detail(&b, None), "Mapear repositório");
+    }
+
+    #[test]
+    fn atalhos_e_c_respeitam_opt_out_e_contexto() {
+        assert!(shortcut_allowed(true, "e", false, false));
+        assert!(shortcut_allowed(true, "C", false, false));
+        assert!(!shortcut_allowed(false, "e", false, false));
+        assert!(!shortcut_allowed(true, "e", true, false));
+        assert!(!shortcut_allowed(true, "e", false, true));
+        assert!(!shortcut_allowed(true, "x", false, false));
     }
 }

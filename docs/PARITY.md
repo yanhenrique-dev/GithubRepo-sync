@@ -34,8 +34,8 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
 | Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
 | Testes de API HTTP/auth/contrato | Python | 6 ✅ |
-| Testes de view-model do desktop (formatação, contagem, filtros, fila) | JS | 4 ✅ |
-| Total | 201 Python + 54 JS | **43 Rust** (em crescimento) |
+| Testes de view-model/i18n/prefs/shortcuts do desktop | JS | 8 ✅ |
+| Total | 201 Python + 54 JS | **47 Rust** (em crescimento) |
 
 ## Frontend GPUI Kit 1.1.0
 
@@ -52,7 +52,10 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Mapeamento inline + sugestões | ✅ URL/branch, sugestões da Search API clicáveis, salvar com rescan/check |
 | Progresso/toasts em tempo real | ✅ `ProgressBus::subscribe` via bridge Tokio→GPUI; `Progress` determinado/indeterminado + notificação de done/error |
 | Atividade: log do serviço + atualizar | ✅ parcial (sem polling/pausa e sem virtualização ainda) |
-| Atalhos E/C globais, i18n pt-BR, AccessKit/accessibility_id | ⬜ M6 |
+| Atalhos globais E/C com opt-out | ✅ `KeyBinding` em contexto `GhWorkspace && !Input` (não dispara em campos de texto), switch "Atalhos de teclado" + `shortcut_allowed` testado |
+| i18n pt-BR | ✅ `rust-i18n` 4.2 + `locales/ui.yml` (pt-BR/en), `extend!(gpui_component)` e `set_locale("pt-BR")` |
+| Acessibilidade AccessKit | ✅ `accessibility_id`/`accessibility_label` em botões, inputs, switches e DataTable; `LiveRegion` para o status; `cell_label` na tabela |
+| Preferências em XDG | ✅ `XDG_CONFIG_HOME/githubreposync/ui.json` (dark, auto_scan, shortcuts, base_path, filter) com escrita atômica e testes |
 | Bandeja/SNI, instância única, empacotamento | ⬜ M7 |
 | Dual-run Python × Rust, paridade 100%, cutover v2.0.0 | ⬜ M8 |
 
