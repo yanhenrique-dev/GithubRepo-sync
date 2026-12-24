@@ -1,6 +1,8 @@
 # Plano de reescrita — GithubRepo-sync em Rust + GPUI Kit 1.1.0
 
-> **Status:** proposta de migração, sem código de produção alterado ainda.
+> **Status:** em execução na branch `rewrite/rust-gpui` (M0–M7 e M8
+> parcial: backend/servidor/desktop Rust, dual-run e empacotamento dos 3 SOs;
+> cutover em `master` pendente de decisão explícita).
 > **Data:** 2026-12-23 · **Versão alvo:** GithubRepo-sync 2.0.0
 > **Premissa de nomenclatura:** "Rush" neste documento significa **Rust** — o
 > GPUI Kit 1.1.0 é uma biblioteca Rust e o pedido combina frontend GPUI Kit

@@ -125,7 +125,21 @@ async fn main() {
     let log = Arc::new(LogBus::new(300, settings.log_file()));
     let state_store = Arc::new(FsStateStore::new());
     let discovery = Arc::new(FsDiscovery::new(state_store.clone()));
-    let github = Arc::new(ReqwestGitHubClient::new(settings.clone()));
+    let api_base = std::env::var("GHREPOSYNC_GITHUB_API_BASE")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let codeload_base = std::env::var("GHREPOSYNC_CODELOAD_BASE")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let github = Arc::new(match (api_base, codeload_base) {
+        (Some(api), Some(codeload)) => {
+            ReqwestGitHubClient::with_bases(settings.clone(), api, codeload)
+        }
+        (Some(api), None) => ReqwestGitHubClient::with_api_base(settings.clone(), api),
+        _ => ReqwestGitHubClient::new(settings.clone()),
+    });
     let progress = Arc::new(ProgressBus::new());
     let updater = Arc::new(FsArtifactUpdater::new(
         state_store.clone(),

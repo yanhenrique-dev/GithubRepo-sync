@@ -608,6 +608,44 @@ impl FsArtifactUpdater {
         tmp_parent: Option<&Path>,
         progress_name: Option<&str>,
     ) -> Result<DownloadedZip, DomainError> {
+        // Hook de dual-run/testes (somente builds debug): permite servir um ZIP
+        // local determinístico sem afetar builds release.
+        #[cfg(debug_assertions)]
+        if let Some(override_path) = std::env::var_os("GHS_TEST_DOWNLOAD_FILE").map(PathBuf::from) {
+            let tempdir = match tmp_parent {
+                Some(parent) => tempfile::Builder::new()
+                    .prefix(".ghreposync-")
+                    .tempdir_in(parent)
+                    .map_err(|e| DomainError::Io(e.to_string()))?,
+                None => tempfile::Builder::new()
+                    .prefix(".ghreposync-")
+                    .tempdir()
+                    .map_err(|e| DomainError::Io(e.to_string()))?,
+            };
+            let tmp_path = tempdir.path().join("src.zip");
+            let bytes = fs::copy(&override_path, &tmp_path)
+                .map_err(|e| DomainError::Io(format!("test download override: {e}")))?;
+            if bytes < 4 {
+                return Err(DomainError::BadRequest(
+                    "Download não é um .zip válido".into(),
+                ));
+            }
+            let file = File::open(&tmp_path).map_err(|e| DomainError::Io(e.to_string()))?;
+            zip::ZipArchive::new(file)
+                .map_err(|_| DomainError::BadRequest("Download não é um .zip válido".into()))?;
+            if let Some(name) = progress_name {
+                self.progress.update(name, bytes, Some(bytes));
+            }
+            return Ok(DownloadedZip {
+                path: tmp_path,
+                _tempdir: tempdir,
+                stats: UpdateStats {
+                    download_bytes: Some(bytes),
+                    download_secs: Some(1.0),
+                    ..UpdateStats::default()
+                },
+            });
+        }
         self.check_download_url(url, "URL").await?;
         let tempdir = match tmp_parent {
             Some(parent) => tempfile::Builder::new()

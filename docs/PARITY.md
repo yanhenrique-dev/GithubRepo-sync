@@ -22,9 +22,10 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Download seguro (https/hosts/IP/DNS/redirect/limites/progresso) | `core/updater.py` | `ghs-adapters::updater` | ✅ |
 | Extração ZIP segura (Zip-Slip/limites/symlinks) | `core/updater.py` | `ghs-adapters::updater` | ✅ |
 | Swap atômico, journal fsync, recuperação, backup/retenção, rollback, modo zip | `core/updater.py` | `ghs-adapters::updater` | ✅ |
-| Progresso/Log bus + casos de uso (scan/check/map/update/rollback/token) | `core/application/*`, `app.py` | `ghs-application` | ✅ (broadcast de progresso ainda sem UI) |
+| Progresso/Log bus + casos de uso (scan/check/map/update/rollback/token) | `core/application/*`, `app.py` | `ghs-application` | ✅ |
 | API HTTP v1, auth local/remota, cookie/headers legados, CSP/headers | `app.py` | `ghs-server` | ✅ |
 | Binário `githubreposync-server` (CLI/env/`.env`) | `app.py` + uvicorn | `ghs-server/src/main.rs` | ✅ |
+| Dual-run Python v1 × Rust v2 (JSON, disco, backups, rollback, leitura cruzada) | harness `scripts/dual_run/dual_run.py` | 9 passos com paridade total | ✅ |
 
 ## Testes
 
@@ -45,7 +46,7 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
 | Shell: topbar, navegação Biblioteca/Atividade/Preferências, tema claro/escuro, status bar | ✅ |
-| Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover, status/cota no boot | ✅ (preferências em arquivo XDG ainda ⬜) |
+| Preferências: switches Auto/Só-ZIP/Backup/Atalhos, token mascarado salvar/remover, status/cota no boot | ✅ |
 | Biblioteca: input de caminho, Escanear (scan + check automático), cards de resumo, Checar, Atualizar/Reverter com confirmação | ✅ |
 | Tabela virtualizada | ✅ `DataTable` + `TableState` + `TableDelegate` (colunas, virtual scroll, células custom, ações por linha, labels de acessibilidade) |
 | Filtros + busca | ✅ Todos/Atualizar/Em dia + busca por nome/dono/repo (InputEvent → view-model puro) |
@@ -59,15 +60,18 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Preferências em XDG | ✅ `XDG_CONFIG_HOME/githubreposync/ui.json` (dark, auto_scan, shortcuts, base_path, filter) com escrita atômica e testes |
 | Bandeja/SNI | ✅ `ksni` (StatusNotifierItem/KDE Plasma) com menu Abrir janela/Sair; fallback silencioso sem watcher/D-Bus |
 | Instância única | ✅ lock exclusivo `fs2` em `XDG_RUNTIME_DIR/githubreposync.lock` (ou temp) + teste |
-| Empacotamento Linux | 🟡 `package.sh` gera `.tar.gz` com binário/desktop/ícone/licença e `.deb` quando há `dpkg-deb`; validado localmente |
-| Empacotamento macOS/Windows + release CI | ⬜ M7/M8 |
-| Dual-run Python × Rust, paridade 100%, cutover v2.0.0 | ⬜ M8 |
+| Empacotamento Linux | 🟡 `package.sh` gera `.tar.gz` (desktop + servidor + desktop entry/ícone/licença) e `.deb` quando há `dpkg-deb`; validado localmente |
+| Empacotamento macOS | 🟡 `package.sh` gera `.app` + `.tar.gz` (e DMG/`.icns` quando rodado no macOS); layout validado localmente no Linux |
+| Empacotamento Windows | 🟡 `package.ps1` + `githubreposync.iss` geram ZIP portátil e instalador Inno Setup; validado via CI `windows-latest` |
+| Release CI (3 SOs, checksums, GitHub Release) | ✅ `.github/workflows/release.yml` (tags `v*`/dispatch; artefatos + `SHA256SUMS.txt`; release draft) |
+| Cutover final (`master` v2.0.0, remover Python/JS) | ⬜ decisão explícita pendente: `master` permanece v1.0.1 até aprovação |
 
-> Evolução M5/M6 nesta iteração: o app `githubreposync` abre uma janela real,
-> mantém-se estável e já executa scan/check/update/rollback e configurações
-> contra o backend Rust local. A paridade visual completa com os fluxos v1
-> (DataTable, filtros, fila, mapa inline, confirmações, progresso em tempo real,
-> acessibilidade e i18n) é o próximo bloco.
+> Evolução M5–M8 nesta iteração: backend Rust, servidor Axum e desktop GPUI
+> Kit estão funcionais e validados por dual-run Python × Rust (respostas JSON,
+> estado em disco, backups, rollback e leitura cruzada de estado). O
+> empacotamento dos três SOs e o workflow de release estão prontos; o merge
+> final em `master` e a tag `v2.0.0` aguardam decisão explícita (ver
+> [MIGRATION-v2.md](MIGRATION-v2.md)).
 
 ## Comandos de verificação atuais
 
@@ -77,7 +81,13 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo check -p ghs-desktop
+cargo build -p ghs-server
+.venv/bin/python scripts/dual_run/dual_run.py
+bash packaging/linux/package.sh target/debug/githubreposync
+bash packaging/macos/package.sh target/debug/githubreposync
 # v1 continua intacta:
 .venv/bin/python -m pytest tests/ -q
 node --test tests/js/*.test.mjs
+# gate completo de cutover:
+scripts/cutover_check.sh
 ```

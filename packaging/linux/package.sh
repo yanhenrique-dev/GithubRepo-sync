@@ -28,6 +28,10 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" \
   "$STAGE/usr/share/icons/hicolor/180x180/apps" "$STAGE/usr/share/doc/githubreposync"
 install -m 0755 "$BINARY" "$STAGE/usr/bin/githubreposync"
+SERVER="$(dirname "$BINARY")/githubreposync-server"
+if [ -x "$SERVER" ]; then
+  install -m 0755 "$SERVER" "$STAGE/usr/bin/githubreposync-server"
+fi
 install -m 0644 "$ROOT/packaging/linux/githubreposync.desktop" \
   "$STAGE/usr/share/applications/githubreposync.desktop"
 install -m 0644 "$ROOT/static/icon-180.png" \
