@@ -4,6 +4,7 @@
 
 pub mod model;
 pub mod prefs;
+pub mod window;
 
 rust_i18n::i18n!("locales", fallback = "en");
 

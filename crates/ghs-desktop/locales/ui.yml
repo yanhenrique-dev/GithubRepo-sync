@@ -23,6 +23,9 @@ app:
     dark:
       pt-BR: Escuro
       en: Dark
+    appearance:
+      pt-BR: Aparência
+      en: Appearance
   path:
     placeholder:
       pt-BR: Cole o caminho da pasta de repositórios…
@@ -529,3 +532,16 @@ app:
     body:
       pt-BR: Branch sem valor explícito usa a branch padrão do GitHub. O commit baixado fica fixado pelo SHA, evitando conteúdo diferente do status. O token fica somente nesta máquina (.env) e só fala com a API do GitHub.
       en: A branch without an explicit value uses the GitHub default branch. The downloaded commit is pinned by SHA, avoiding content different from the status. The token stays only on this machine (.env) and only talks to the GitHub API.
+TitleBar:
+  minimize:
+    pt-BR: Minimizar
+    en: Minimize
+  restore:
+    pt-BR: Restaurar
+    en: Restore
+  maximize:
+    pt-BR: Maximizar
+    en: Maximize
+  close:
+    pt-BR: Fechar
+    en: Close
