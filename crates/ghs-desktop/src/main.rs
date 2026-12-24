@@ -1910,7 +1910,7 @@ impl GithubRepoSyncApp {
 
         TitleBar::new()
             .h(px(48.))
-            .px(px(24.))
+            .px(px(16.))
             .bg(p.surface1)
             .border_b(px(1.))
             .border_color(p.border_subtle)
@@ -1919,7 +1919,7 @@ impl GithubRepoSyncApp {
                     .w_full()
                     .h_full()
                     .items_center()
-                    .gap_4()
+                    .gap_3()
                     .child(brand)
                     .child(
                         h_flex()
@@ -2706,10 +2706,8 @@ impl GithubRepoSyncApp {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(px(1280.))
-                    .mx_auto()
-                    .px_8()
-                    .py_6()
+                    .px_4()
+                    .py_4()
                     .gap_4()
                     .child(page_header(library_title, library_desc, p))
                     .child(path_card)
@@ -2876,10 +2874,8 @@ impl GithubRepoSyncApp {
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .max_w(px(1280.))
-                .mx_auto()
-                .px_8()
-                .py_6()
+                .px_4()
+                .py_4()
                 .gap_4()
                 .child(page_header(
                     tr("app.nav.activity"),
@@ -2945,10 +2941,8 @@ impl GithubRepoSyncApp {
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(px(1280.))
-                    .mx_auto()
-                    .px_8()
-                    .py_6()
+                    .px_4()
+                    .py_4()
                     .gap_4()
                     .child(page_header(
                         tr("app.nav.settings"),

@@ -47,7 +47,7 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
 | Barra personalizada (titlebar) | ✅ `TitleBar` do GPUI Kit com `WindowDecorations::Client`, altura 48px, paleta v1, marca SVG `#i-mark` e “Aparência” na navegação; opções de janela cobertas por teste headless |
 | Barra de rolagem personalizada | ✅ páginas usam `.overflow_y_scrollbar()` (overlay do GPUI Kit) com trilho transparente e thumb nas cores da paleta v1 |
-| Alinhamento visual v1 (`docs/STYLEGUIDE.md`) | ✅ paleta escura/clara aplicada ao tema GPUI Kit, topbar 48px com marca/ícones, conexão GitHub e sync-state, página max 1280px, cards raio 8px, stat cards clicáveis (4), status-line tonal, `LiveRegion` oculto para anúncios |
+| Alinhamento visual v1 (`docs/STYLEGUIDE.md`) | ✅ paleta escura/clara aplicada ao tema GPUI Kit, topbar 48px com marca/ícones, conexão GitHub e sync-state, páginas em largura total com padding de 16px nas bordas (sem margens laterais de 1280px), cards raio 8px, stat cards clicáveis (4), status-line tonal, `LiveRegion` oculto para anúncios |
 | Shell: topbar, navegação Biblioteca/Atividade/Preferências/Adicionar pasta, tema com ícone Sol/Lua | ✅ |
 | Preferências: switches Auto/Só-ZIP/Backup/Atalhos com descrições e tags de estado, card GitHub com token mascarado salvar/remover, status/cota, nota de segurança | ✅ |
 | Biblioteca: card Pasta em serviço (ícone/captions), Escanear (scan + check automático), status-line com progresso, 4 stat cards (filtros), Checar agora, Atualizar pendentes (lote), tag "sem backup", Atualizar/Reverter com confirmação | ✅ |
