@@ -164,7 +164,10 @@ pub fn explain_zip(zip_path: &Path) -> (Option<(String, String)>, Vec<String>) {
     if entries.len() > MAX_METADATA_ENTRIES {
         return (None, vec!["zip com entradas demais".into()]);
     }
-    if entries.iter().map(|entry| entry.2).sum::<u64>() > MAX_METADATA_TOTAL_UNCOMPRESSED {
+    let total_uncompressed = entries
+        .iter()
+        .try_fold(0u64, |acc, entry| acc.checked_add(entry.2));
+    if total_uncompressed.is_none_or(|total| total > MAX_METADATA_TOTAL_UNCOMPRESSED) {
         return (None, vec!["zip grande demais".into()]);
     }
     let files: Vec<_> = entries.into_iter().filter(|entry| !entry.3).collect();

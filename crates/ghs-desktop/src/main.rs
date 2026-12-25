@@ -592,6 +592,8 @@ struct GithubRepoSyncApp {
     table_state: Entity<TableState<LibraryTableDelegate>>,
     subscriptions: Vec<Subscription>,
     task: Option<Task<()>>,
+    token_task: Option<Task<()>>,
+    flag_task: Option<Task<()>>,
     action_task: Option<Task<()>>,
     progress_task: Option<Task<()>>,
     map_task: Option<Task<()>>,
@@ -693,6 +695,8 @@ impl GithubRepoSyncApp {
             table_state,
             subscriptions: Vec::new(),
             task: None,
+            token_task: None,
+            flag_task: None,
             action_task: None,
             progress_task: None,
             map_task: None,
@@ -756,10 +760,16 @@ impl GithubRepoSyncApp {
             while let Some(action) = rx.recv().await {
                 let _ = this.update_in(cx, |this, window, cx| match action {
                     TableAction::Update(name) => {
+                        if this.busy_guard(window, cx) {
+                            return;
+                        }
                         this.confirm = Some(ConfirmAction::Update(name));
                         cx.notify();
                     }
                     TableAction::Rollback(name) => {
+                        if this.busy_guard(window, cx) {
+                            return;
+                        }
                         this.confirm = Some(ConfirmAction::Rollback(name));
                         cx.notify();
                     }
@@ -819,7 +829,7 @@ impl GithubRepoSyncApp {
 
         let service = app.service.clone();
         let runtime = app.runtime.clone();
-        app.task = Some(cx.spawn(async move |this, cx| {
+        app.token_task = Some(cx.spawn(async move |this, cx| {
             let result = runtime
                 .spawn(async move { service.token_status().await })
                 .await;
@@ -1010,10 +1020,19 @@ impl GithubRepoSyncApp {
         self.sync_table(cx);
     }
 
+    fn busy_guard(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.busy {
+            self.show(window, cx, NotificationType::Warning, tr("app.status.busy"));
+            true
+        } else {
+            false
+        }
+    }
+
     fn refresh_token_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let service = self.service.clone();
         let runtime = self.runtime.clone();
-        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+        self.token_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
                 .spawn(async move { service.token_status().await })
                 .await;
@@ -1041,6 +1060,9 @@ impl GithubRepoSyncApp {
     }
 
     fn run_update_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let names = pending_update_names(&self.rows, &self.checked, self.filter, &self.search);
         if names.is_empty() {
             self.show(
@@ -1149,6 +1171,9 @@ impl GithubRepoSyncApp {
     }
 
     fn run_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let path = self.path_value(cx);
         if path.trim().is_empty() {
             self.show(
@@ -1225,6 +1250,9 @@ impl GithubRepoSyncApp {
     }
 
     fn run_check(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let path = self.effective_path(cx);
         if path.trim().is_empty() {
             self.show(
@@ -1293,6 +1321,9 @@ impl GithubRepoSyncApp {
     }
 
     fn run_update(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("{} {name}…", tr("app.status.updating"));
@@ -1345,6 +1376,9 @@ impl GithubRepoSyncApp {
     }
 
     fn run_rollback(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("{} {name}…", tr("app.status.rolling_back"));
@@ -1441,6 +1475,9 @@ impl GithubRepoSyncApp {
     }
 
     fn save_map(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let url = self.map_url_input.read(cx).value().to_string();
         if url.trim().is_empty() {
             self.show(
@@ -1525,13 +1562,16 @@ impl GithubRepoSyncApp {
     }
 
     fn apply_flag(&mut self, cx: &mut Context<Self>, key: &'static str, value: bool) {
+        if self.busy {
+            return;
+        }
         let path = self.effective_path(cx);
         if path.trim().is_empty() {
             return;
         }
         let service = self.service.clone();
         let runtime = self.runtime.clone();
-        self.task = Some(cx.spawn(async move |this, cx| {
+        self.flag_task = Some(cx.spawn(async move |this, cx| {
             let result = runtime
                 .spawn(async move {
                     let outcome = match key {
@@ -1551,29 +1591,35 @@ impl GithubRepoSyncApp {
                     (outcome.map(|_| ()), scan)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| match result {
-                Ok((Ok(()), scan)) => {
-                    if let Some(scan) = scan {
-                        this.zip_only = scan.zip_only;
-                        this.backup = scan.backup;
-                        let checked = this.checked.clone();
-                        this.apply_rows(scan.items, checked, cx);
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok((Ok(()), scan)) => {
+                        if let Some(scan) = scan {
+                            this.zip_only = scan.zip_only;
+                            this.backup = scan.backup;
+                            let checked = this.checked.clone();
+                            this.apply_rows(scan.items, checked, cx);
+                        }
+                        this.status_tone = NoticeTone::Success;
                     }
-                    this.status_tone = NoticeTone::Success;
+                    Ok((Err(err), _)) => {
+                        this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
+                    }
+                    Err(_) => {
+                        this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
+                    }
                 }
-                Ok((Err(err), _)) => {
-                    this.status = err.to_string();
-                    this.status_tone = NoticeTone::Danger;
-                }
-                Err(_) => {
-                    this.status = tr("app.status.cancelled").to_string();
-                    this.status_tone = NoticeTone::Neutral;
-                }
+                cx.notify();
             });
-            let _ = this.update(cx, |_this, cx| cx.notify());
         }));
     }
+
     fn save_token(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let token = self.token_value(cx);
         if token.trim().is_empty() {
             self.show(
@@ -1586,7 +1632,7 @@ impl GithubRepoSyncApp {
         }
         let service = self.service.clone();
         let runtime = self.runtime.clone();
-        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+        self.token_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
                 .spawn(async move {
                     let saved = service.set_token(&token).await?;
@@ -1621,9 +1667,12 @@ impl GithubRepoSyncApp {
     }
 
     fn remove_token(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let service = self.service.clone();
         let runtime = self.runtime.clone();
-        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+        self.token_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
                 .spawn(async move {
                     service.delete_token().await?;
@@ -2356,6 +2405,7 @@ impl GithubRepoSyncApp {
                             .accessibility_id("scan")
                             .accessibility_label(tr("app.actions.scan"))
                             .loading(self.busy)
+                            .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| this.run_scan(window, cx))),
                     ),
             )
@@ -2776,6 +2826,7 @@ impl GithubRepoSyncApp {
                                                 .label(tr("app.actions.confirm"))
                                                 .accessibility_id("confirm-ok")
                                                 .accessibility_label(tr("app.actions.confirm"))
+                                                .disabled(self.busy)
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     match this.confirm.take() {
                                                         Some(ConfirmAction::Update(name)) => {
@@ -2964,6 +3015,7 @@ impl GithubRepoSyncApp {
                                     .gap_2()
                                     .child(
                                         Switch::new("sw-auto")
+                                            .disabled(self.busy)
                                             .checked(self.auto_scan)
                                             .accessibility_id("sw-auto")
                                             .accessibility_label(tr("app.settings.auto_title"))
@@ -2993,6 +3045,7 @@ impl GithubRepoSyncApp {
                                     .gap_2()
                                     .child(
                                         Switch::new("sw-mode")
+                                            .disabled(self.busy)
                                             .checked(self.zip_only)
                                             .accessibility_id("sw-mode")
                                             .accessibility_label(tr("app.settings.mode_title"))
@@ -3014,6 +3067,7 @@ impl GithubRepoSyncApp {
                                     .gap_2()
                                     .child(
                                         Switch::new("sw-backup")
+                                            .disabled(self.busy)
                                             .checked(self.backup)
                                             .accessibility_id("sw-backup")
                                             .accessibility_label(tr("app.settings.backup_title"))
@@ -3035,6 +3089,7 @@ impl GithubRepoSyncApp {
                                     .gap_2()
                                     .child(
                                         Switch::new("sw-shortcuts")
+                                            .disabled(self.busy)
                                             .checked(self.shortcuts)
                                             .accessibility_id("sw-shortcuts")
                                             .accessibility_label(tr("app.settings.shortcuts_title"))
@@ -3086,6 +3141,7 @@ impl GithubRepoSyncApp {
                                             .label(tr("app.settings.save_token"))
                                             .accessibility_id("save-token")
                                             .accessibility_label(tr("app.settings.save_token"))
+                                            .disabled(self.busy)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.save_token(window, cx);
                                             })),
@@ -3097,6 +3153,7 @@ impl GithubRepoSyncApp {
                                             .label(tr("app.actions.remove"))
                                             .accessibility_id("remove-token")
                                             .accessibility_label(tr("app.actions.remove"))
+                                            .disabled(self.busy)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.remove_token(window, cx);
                                             })),

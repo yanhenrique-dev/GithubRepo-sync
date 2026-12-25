@@ -132,7 +132,7 @@ fn same_origin(headers: &HeaderMap) -> bool {
     let Some(host) = parsed.host_str() else {
         return false;
     };
-    let host_part = if host.contains(':') {
+    let host_part = if host.contains(':') && !host.starts_with('[') {
         format!("[{host}]")
     } else {
         host.to_string()
@@ -142,6 +142,17 @@ fn same_origin(headers: &HeaderMap) -> bool {
         None => host_part,
     };
     netloc.eq_ignore_ascii_case(&host_header)
+}
+
+/// Monta o endereço de bind, colocando IPv6 entre colchetes (ex.: `::1` →
+/// `[::1]:8000`).
+pub fn bind_addr(host: &str, port: u16) -> String {
+    let host = host.trim();
+    if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
 }
 
 fn is_local_client(extensions: &axum::http::Extensions) -> bool {
@@ -1102,5 +1113,17 @@ mod tests {
     fn assert_str_not_contains(bytes: &[u8], needle: &str) {
         let text = String::from_utf8_lossy(bytes);
         assert!(!text.contains(needle), "resposta vazou {needle}: {text}");
+    }
+    #[test]
+    fn ipv6_origin_and_bind_addr_are_bracketed() {
+        let mut headers = HeaderMap::new();
+        headers.insert(HOST, HeaderValue::from_static("[::1]:8000"));
+        headers.insert(ORIGIN, HeaderValue::from_static("http://[::1]:8000"));
+        assert!(same_origin(&headers));
+        headers.insert(ORIGIN, HeaderValue::from_static("http://[::1]:8001"));
+        assert!(!same_origin(&headers));
+        assert_eq!(bind_addr("::1", 8000), "[::1]:8000");
+        assert_eq!(bind_addr("127.0.0.1", 8000), "127.0.0.1:8000");
+        assert_eq!(bind_addr("localhost", 8000), "localhost:8000");
     }
 }

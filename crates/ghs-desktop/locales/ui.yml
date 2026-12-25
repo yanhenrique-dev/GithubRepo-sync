@@ -292,6 +292,9 @@ app:
     invalid_path:
       pt-BR: 'Caminho inválido: deve começar com / ou ~'
       en: 'Invalid path: must start with / or ~'
+    busy:
+      pt-BR: Aguarde a operação atual terminar.
+      en: Wait for the current operation to finish.
   table:
     repo:
       pt-BR: Repositório
