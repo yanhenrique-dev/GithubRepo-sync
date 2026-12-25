@@ -14,6 +14,7 @@ default = []
 driver = ["gpui-kit/driver"]
 
 [dependencies]
+chrono = { workspace = true }
 gpui-kit = "=1.1.0"
 repodeck-adapters = { path = "../repodeck-adapters" }
 repodeck-application = { path = "../repodeck-application" }

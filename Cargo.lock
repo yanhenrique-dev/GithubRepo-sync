@@ -6449,15 +6449,15 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "repodeck-adapters"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "bytes",
  "chrono",
+ "fs2",
  "futures",
  "percent-encoding",
  "regex",
- "repodeck-adapters",
  "repodeck-application",
  "repodeck-domain",
  "reqwest",
@@ -6476,7 +6476,7 @@ dependencies = [
 
 [[package]]
 name = "repodeck-application"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6488,8 +6488,9 @@ dependencies = [
 
 [[package]]
 name = "repodeck-desktop"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
+ "chrono",
  "gpui-kit",
  "repodeck-adapters",
  "repodeck-application",
@@ -6504,7 +6505,7 @@ dependencies = [
 
 [[package]]
 name = "repodeck-domain"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "percent-encoding",
  "regex",
@@ -6516,17 +6517,18 @@ dependencies = [
 
 [[package]]
 name = "repodeck-platform"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "fs2",
  "ksni",
+ "libc",
  "tempfile",
  "tokio",
 ]
 
 [[package]]
 name = "repodeck-server"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "async-trait",
  "axum",

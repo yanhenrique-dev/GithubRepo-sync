@@ -14,11 +14,11 @@ mod linux {
     use tokio::sync::mpsc::UnboundedSender;
 
     #[derive(Debug)]
-    pub struct GithubRepoSyncTray {
+    pub struct RepoDeckTray {
         pub actions: UnboundedSender<TrayAction>,
     }
 
-    impl Tray for GithubRepoSyncTray {
+    impl Tray for RepoDeckTray {
         fn id(&self) -> String {
             "repodeck".into()
         }
@@ -60,7 +60,7 @@ mod linux {
     /// ser encerrado). Retorna erro quando não há watcher/D-Bus disponível,
     /// permitindo o fallback sem bandeja.
     pub async fn run_tray(actions: UnboundedSender<TrayAction>) -> Result<(), String> {
-        let tray = GithubRepoSyncTray { actions };
+        let tray = RepoDeckTray { actions };
         let handle = tray.spawn().await.map_err(|e| e.to_string())?;
         let _keep = handle;
         std::future::pending::<()>().await;
@@ -69,7 +69,7 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{GithubRepoSyncTray, run_tray};
+pub use linux::{RepoDeckTray, run_tray};
 
 #[cfg(not(target_os = "linux"))]
 pub async fn run_tray(
@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn tray_tem_identidade_e_acoes_abrir_sair() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let tray = GithubRepoSyncTray { actions: tx };
+        let tray = RepoDeckTray { actions: tx };
         assert_eq!(tray.id(), "repodeck");
         assert_eq!(tray.title(), "RepoDeck");
         assert_eq!(tray.icon_name(), "repodeck");

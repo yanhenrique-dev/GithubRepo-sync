@@ -263,7 +263,7 @@ def main() -> int:
     parser.add_argument("--report", help="grava o relatório JSON neste caminho")
     args = parser.parse_args()
 
-    rust_server = Path(args.rust_server)
+    rust_server = Path(args.rust_server).expanduser().resolve()
     if not rust_server.is_file():
         print(
             f"Binário Rust não encontrado: {rust_server}. "
@@ -272,7 +272,13 @@ def main() -> int:
         )
         return 2
     python_bin = args.python
-    if not python_bin:
+    if python_bin:
+        candidate = Path(python_bin).expanduser()
+        if candidate.exists():
+            python_bin = str(candidate.resolve())
+        else:
+            python_bin = shutil.which(python_bin) or python_bin
+    else:
         venv_python = ROOT / ".venv" / "bin" / "python"
         python_bin = str(venv_python) if venv_python.exists() else sys.executable
 
@@ -360,6 +366,27 @@ def main() -> int:
         wait_ready(py_url, py_proc, py_log)
         wait_ready(rs_url, rust_proc, rust_log)
         print(f"[dual-run] mock GitHub {api_base} | Python v1 {py_url} | Rust v2 {rs_url}")
+
+        # Contrato /api/health: v1 legado mantém o nome de serviço antigo e a
+        # própria versão; comparamos a estrutura/ok e normalizamos serviço/versão.
+        health = {}
+        for side, url in (("python", py_url), ("rust", rs_url)):
+            status, body = http_call(url, "GET", "/api/health")
+            ok_body = isinstance(body, dict)
+            health[side] = {
+                "status": status,
+                "ok": ok_body and body.get("ok") is True,
+                "service_ok": ok_body
+                and body.get("service") in {"RepoDeck", "GithubRepo-sync"},
+                "version_ok": ok_body and isinstance(body.get("version"), str) and bool(body.get("version")),
+            }
+        health_ok = health["python"] == health["rust"] and health["rust"]["status"] == 200 and health["rust"]["ok"]
+        report.append({"step": "health-contract", "ok": health_ok, "python": health["python"], "rust": health["rust"]})
+        if health_ok:
+            print("[ok] health-contract: ok=true, service/version presentes (marca/versão normalizadas)")
+        else:
+            failures.append("health-contract: contrato divergente")
+            print(f"[FAIL] health-contract: {health}")
 
         steps = [
             ("scan-inicial", "GET", "/api/scan", None, {"path": "{{BASE}}"}),
@@ -589,7 +616,7 @@ def main() -> int:
                         print("\n".join(tail))
             return 1
         print(
-            f"[dual-run] OK: {len(steps) + 1} passos com paridade total Python v1 x Rust v2"
+            f"[dual-run] OK: {len(steps) + 2} passos com paridade total Python v1 x Rust v2"
         )
         return 0
     finally:

@@ -64,7 +64,6 @@ pub struct Counts {
     pub behind: usize,
     pub ready: usize,
     pub errors: usize,
-    pub review: usize,
     pub attention: usize,
 }
 
@@ -128,20 +127,35 @@ pub fn compute_counts(items: &[ScannedItem], checked: &HashMap<String, CheckedIt
             StatusKind::Ready => counts.ready += 1,
             StatusKind::Pending => {}
         }
-        if is_review_row(item, check) {
-            counts.review += 1;
-        }
     }
     counts
+}
+
+fn matches_query(item: &ScannedItem, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let haystack = [
+        item.name.as_str(),
+        item.owner.as_deref().unwrap_or(""),
+        item.repo.as_deref().unwrap_or(""),
+        item.github_url.as_deref().unwrap_or(""),
+        item.branch.as_str(),
+    ]
+    .join(" ")
+    .to_lowercase();
+    haystack.contains(needle)
 }
 
 pub fn review_rows(
     items: &[ScannedItem],
     checked: &HashMap<String, CheckedItem>,
+    query: &str,
 ) -> Vec<ScannedItem> {
+    let needle = query.trim().to_lowercase();
     items
         .iter()
-        .filter(|item| is_review_row(item, checked.get(&item.name)))
+        .filter(|item| is_review_row(item, checked.get(&item.name)) && matches_query(item, &needle))
         .cloned()
         .collect()
 }
@@ -157,35 +171,18 @@ pub fn visible_rows(
         .iter()
         .filter(|item| {
             let check = checked.get(&item.name);
+            if is_review_row(item, check) {
+                return false;
+            }
             let filter_ok = match filter {
                 Filter::All => true,
                 Filter::Behind => status_kind(item, check) == StatusKind::Behind,
                 Filter::Ready => status_kind(item, check) == StatusKind::Ready,
             };
-            if !filter_ok {
-                return false;
-            }
-            if needle.is_empty() {
-                return true;
-            }
-            let haystack = [
-                item.name.as_str(),
-                item.owner.as_deref().unwrap_or(""),
-                item.repo.as_deref().unwrap_or(""),
-                item.github_url.as_deref().unwrap_or(""),
-                item.branch.as_str(),
-            ]
-            .join(" ")
-            .to_lowercase();
-            haystack.contains(&needle)
+            filter_ok && matches_query(item, &needle)
         })
         .cloned()
         .collect()
-}
-
-/// O log só é consultado periodicamente enquanto a view Atividade está ativa.
-pub fn should_poll_log(view_is_activity: bool) -> bool {
-    view_is_activity
 }
 
 /// Equivalente ao `looksLikePath` da v1: caminho absoluto ou com `~`.
@@ -294,17 +291,24 @@ pub fn pending_update_names(
         .collect()
 }
 
-/// Resumo simples da última checagem (ISO 8601 → "YYYY-MM-DD HH:MM").
+/// Resumo simples da última checagem (ISO 8601 UTC convertido para hora local).
 pub fn format_last_check(value: Option<&str>) -> String {
     let Some(raw) = value.map(str::trim).filter(|v| !v.is_empty()) else {
         return tr("app.library.last_check_never");
     };
-    let formatted: String = raw
-        .chars()
-        .take_while(|c| *c != '+')
-        .take(16)
-        .collect::<String>()
-        .replace('T', " ");
+    let formatted = chrono::DateTime::parse_from_rfc3339(raw)
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| {
+            raw.chars()
+                .take_while(|c| *c != '+')
+                .take(16)
+                .collect::<String>()
+                .replace('T', " ")
+        });
     format!("{}: {formatted}", tr("app.library.last_check"))
 }
 
@@ -342,15 +346,6 @@ pub fn format_size(bytes: Option<f64>) -> String {
         format!("{amount:.1}").replace('.', ",")
     };
     format!("{rendered} {}", units[index])
-}
-
-pub fn format_speed(bytes_per_second: Option<f64>) -> String {
-    let size = format_size(bytes_per_second);
-    if size == "?" {
-        "?".to_string()
-    } else {
-        format!("{size}/s")
-    }
 }
 
 pub fn short_sha(sha: Option<&str>) -> String {
@@ -398,8 +393,6 @@ mod tests {
         assert_eq!(format_size(Some(f64::NAN)), "?");
         assert_eq!(format_size(Some(-5.0)), "?");
         assert_eq!(format_size(None), "?");
-        assert_eq!(format_speed(Some(1024.0)), "1,0 KB/s");
-        assert_eq!(format_speed(None), "?");
     }
 
     #[test]
@@ -440,29 +433,23 @@ mod tests {
             behind.clone(),
             ready.clone(),
         ];
-        let mut checked = HashMap::new();
-        checked.insert("ok".into(), checked_item(&mapped, Some(true), None));
-        checked.insert(
-            "ruim".into(),
-            checked_item(&unmapped_err, None, Some("erro")),
-        );
-        checked.insert("atrasado".into(), checked_item(&behind, Some(true), None));
-        checked.insert("pronto".into(), checked_item(&ready, Some(false), None));
-        let counts = compute_counts(&rows, &checked);
+        let mut checks = HashMap::new();
+        checks.insert("ok".into(), checked(&mapped, Some(true), None));
+        checks.insert("ruim".into(), checked(&unmapped_err, None, Some("erro")));
+        checks.insert("atrasado".into(), checked(&behind, Some(true), None));
+        checks.insert("pronto".into(), checked(&ready, Some(false), None));
+        let counts = compute_counts(&rows, &checks);
         assert_eq!(counts.all, 4);
         assert_eq!(counts.behind, 2);
         assert_eq!(counts.ready, 1);
         assert_eq!(counts.errors, 1);
-        assert_eq!(counts.review, 1);
         assert_eq!(
             counts.attention, 1,
             "linha sem dono E com erro conta uma vez"
         );
-        assert_eq!(review_rows(&rows, &checked).len(), 1);
-    }
-
-    fn checked_item(item: &ScannedItem, behind: Option<bool>, error: Option<&str>) -> CheckedItem {
-        checked(item, behind, error)
+        assert_eq!(review_rows(&rows, &checks, "").len(), 1);
+        assert!(review_rows(&rows, &checks, "ok").is_empty());
+        assert_eq!(review_rows(&rows, &checks, "ruim").len(), 1);
     }
 
     #[test]
@@ -475,14 +462,17 @@ mod tests {
         let rows = vec![a.clone(), b.clone()];
         let mut checks = HashMap::new();
         checks.insert("Alpha".into(), checked(&a, Some(true), None));
-        assert_eq!(visible_rows(&rows, &checks, Filter::All, "").len(), 2);
+        // Linhas de atenção (sem dono/erro) ficam só na fila "Para revisar".
+        assert_eq!(visible_rows(&rows, &checks, Filter::All, "").len(), 1);
         assert_eq!(visible_rows(&rows, &checks, Filter::Behind, "").len(), 1);
         assert_eq!(visible_rows(&rows, &checks, Filter::Ready, "").len(), 0);
         assert_eq!(
             visible_rows(&rows, &checks, Filter::All, "acme alpha").len(),
             1
         );
-        assert_eq!(visible_rows(&rows, &checks, Filter::All, "BETA").len(), 1);
+        assert_eq!(visible_rows(&rows, &checks, Filter::All, "BETA").len(), 0);
+        assert_eq!(review_rows(&rows, &checks, "BETA").len(), 1);
+        assert_eq!(review_rows(&rows, &checks, "alpha").len(), 0);
         assert_eq!(suggestion_query(&b), "beta");
         assert_eq!(Filter::Behind.label(), "Atualizar");
         assert_eq!(StatusKind::Error.label(), "Erro");
@@ -497,8 +487,6 @@ mod tests {
         assert!(!shortcut_allowed(true, "e", true, false));
         assert!(!shortcut_allowed(true, "e", false, true));
         assert!(!shortcut_allowed(true, "x", false, false));
-        assert!(should_poll_log(true));
-        assert!(!should_poll_log(false));
         assert!(looks_like_path("/home/me/repos"));
         assert!(looks_like_path("~/repos"));
         assert!(!looks_like_path("repos"));
@@ -567,9 +555,14 @@ mod tests {
         assert!(
             pending_update_names(&[one.clone(), two], &checked_map, Filter::Ready, "").is_empty()
         );
+        let expected = chrono::DateTime::parse_from_rfc3339("2026-12-24T02:10:11.123Z")
+            .unwrap()
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string();
         assert_eq!(
             format_last_check(Some("2026-12-24T02:10:11.123Z")),
-            "última checagem: 2026-12-24 02:10"
+            format!("última checagem: {expected}")
         );
         assert_eq!(format_last_check(None), "nunca checado");
     }

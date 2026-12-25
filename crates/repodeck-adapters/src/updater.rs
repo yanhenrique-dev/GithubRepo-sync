@@ -44,25 +44,6 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_ENTRIES: usize = 50_000;
 const MAX_TOTAL_UNCOMPRESSED: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 10;
-const FORBIDDEN_BASES: &[&str] = &[
-    "/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin",
-    "/sys", "/usr", "/var",
-];
-
-pub fn is_forbidden_base(base: &Path) -> bool {
-    let Ok(resolved) = fs::canonicalize(base) else {
-        return true;
-    };
-    let text = resolved.to_string_lossy();
-    FORBIDDEN_BASES.iter().any(|item| {
-        if *item == "/" {
-            text == "/"
-        } else {
-            text == *item || text.starts_with(&format!("{item}/"))
-        }
-    })
-}
-
 fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_public_ipv4(v4),
@@ -161,6 +142,13 @@ pub fn confine(base: &Path, leaf: &str) -> Result<PathBuf, DomainError> {
         )));
     }
     let candidate = base_real.join(leaf_path);
+    if let Ok(meta) = fs::symlink_metadata(&candidate)
+        && meta.file_type().is_symlink()
+    {
+        return Err(DomainError::BadRequest(format!(
+            "caminho é symlink: {leaf:?}"
+        )));
+    }
     if let Ok(resolved) = fs::canonicalize(&candidate) {
         if resolved != base_real && !resolved.starts_with(&base_real) {
             return Err(DomainError::BadRequest(format!(
@@ -475,6 +463,11 @@ pub struct FsArtifactUpdater {
     locks: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
 }
 
+struct ArtifactLock {
+    _memory: OwnedMutexGuard<()>,
+    _file: crate::locks::FileLock,
+}
+
 impl FsArtifactUpdater {
     pub fn new(state: Arc<dyn StateStore>, progress: Arc<ProgressBus>) -> Self {
         let http = Client::builder()
@@ -489,18 +482,30 @@ impl FsArtifactUpdater {
         }
     }
 
-    async fn lock_for(&self, name: &str) -> OwnedMutexGuard<()> {
+    async fn lock_for(&self, base: &Path, name: &str) -> Result<ArtifactLock, DomainError> {
+        validate_name(name)?;
+        let key = format!(
+            "{}|{name}",
+            fs::canonicalize(base)
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| base.to_string_lossy().to_string())
+        );
         let lock = {
             let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
-            if locks.len() >= 256 && !locks.contains_key(name) {
+            if locks.len() >= 256 && !locks.contains_key(&key) {
                 locks.retain(|_, lock| Arc::strong_count(lock) > 1);
             }
             locks
-                .entry(name.to_string())
+                .entry(key)
                 .or_insert_with(|| Arc::new(AsyncMutex::new(())))
                 .clone()
         };
-        lock.lock_owned().await
+        let memory = lock.lock_owned().await;
+        let file = crate::locks::acquire(base, &format!("artifact:{name}"))?;
+        Ok(ArtifactLock {
+            _memory: memory,
+            _file: file,
+        })
     }
 
     async fn check_download_url(&self, raw: &str, what: &str) -> Result<String, DomainError> {
@@ -995,6 +1000,16 @@ impl FsArtifactUpdater {
         let Some(original) = candidates.last() else {
             return Err(DomainError::BadRequest(format!("Sem backup para {name}")));
         };
+        write_journal(
+            base,
+            name,
+            &json!({
+                "name": name,
+                "zip_only": zip_only,
+                "backup": original.to_string_lossy(),
+                "phase": "prepared"
+            }),
+        )?;
         let mut old_target: Option<PathBuf> = None;
         if meta.is_some() {
             let swap = unique_swap_path(base, name, if zip_only { ".zip" } else { "" })?;
@@ -1106,16 +1121,18 @@ impl ArtifactUpdater for FsArtifactUpdater {
                 };
                 is_within(base, &candidate).then_some(candidate)
             });
-            if !target.exists()
-                && let Some(backup) = &backup
-            {
-                let meta = fs::symlink_metadata(backup);
-                if meta.is_ok()
-                    && meta.is_ok_and(|m| !m.file_type().is_symlink())
-                    && move_atomic(backup, &target).is_ok()
-                {
-                    recovered.push(jname.to_string());
+            if !target.exists() {
+                let Some(backup) = &backup else {
+                    clear_journal_file(&jp, base);
+                    cleanup_old_swaps(base, jname);
+                    continue;
+                };
+                let valid =
+                    fs::symlink_metadata(backup).is_ok_and(|meta| !meta.file_type().is_symlink());
+                if !valid || move_atomic(backup, &target).is_err() {
+                    continue;
                 }
+                recovered.push(jname.to_string());
             }
             clear_journal_file(&jp, base);
             cleanup_old_swaps(base, jname);
@@ -1137,7 +1154,7 @@ impl ArtifactUpdater for FsArtifactUpdater {
     ) -> Result<UpdateArtifactResult, DomainError> {
         let _ = (owner, repo, branch);
         validate_name(name)?;
-        let _guard = self.lock_for(name).await;
+        let _guard = self.lock_for(base, name).await?;
         self.recover_pending(base, Some(name), 0.0);
         let target = confine(base, name)?;
         let meta = fs::symlink_metadata(&target).ok();
@@ -1198,7 +1215,7 @@ impl ArtifactUpdater for FsArtifactUpdater {
             .ok()
             .filter(|meta| meta.is_file() && !meta.file_type().is_symlink())
             .map(|meta| meta.len());
-        let _guard = self.lock_for(name).await;
+        let _guard = self.lock_for(base, name).await?;
         self.recover_pending(base, Some(name), 0.0);
         let mut downloaded = self
             .download_zip(zip_url, token, Some(base), Some(name))
@@ -1224,7 +1241,7 @@ impl ArtifactUpdater for FsArtifactUpdater {
         zip_only: Option<bool>,
     ) -> Result<RollbackResult, DomainError> {
         validate_name(name)?;
-        let _guard = self.lock_for(name).await;
+        let _guard = self.lock_for(base, name).await?;
         self.recover_pending(base, Some(name), 0.0);
         let modes = match zip_only {
             Some(mode) => [mode, !mode],
@@ -1263,6 +1280,7 @@ impl ArtifactUpdater for FsArtifactUpdater {
             if let Some(old) = &old_target {
                 let _ = move_atomic(old, Path::new(&path));
             }
+            clear_journal(base, name);
             return Err(err);
         }
         if let Some(old) = &old_target {
@@ -1271,6 +1289,7 @@ impl ArtifactUpdater for FsArtifactUpdater {
         for backup in &stale {
             let _ = remove_path(backup);
         }
+        clear_journal(base, name);
         Ok(RollbackResult {
             name: name.to_string(),
             restored_from: restored,
@@ -1323,7 +1342,7 @@ mod tests {
         let updater = FsArtifactUpdater::new(store.clone(), progress);
         let new_zip = base.join("src-new.zip");
         make_zip(&new_zip, &[("repo-new/README.md", "novo")]);
-        let guard = updater.lock_for("repo").await;
+        let guard = updater.lock_for(base, "repo").await.unwrap();
         let (backup, target) = updater
             .replace_zip_locked(base, "repo", &new_zip, true, "sha-new")
             .unwrap();
@@ -1359,7 +1378,7 @@ mod tests {
         let root = base.join("root-new");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("new.txt"), "new").unwrap();
-        let guard = updater.lock_for("repo").await;
+        let guard = updater.lock_for(base, "repo").await.unwrap();
         let (backup, target) = updater
             .commit_directory_update(base, "repo", &root, true, "sha-dir", Some(3), 3)
             .unwrap();
@@ -1382,6 +1401,83 @@ mod tests {
             .unwrap();
         assert!(!result.zip_only);
         assert!(base.join("repo/old.txt").exists());
+    }
+
+    #[test]
+    fn confine_rejeita_symlink_mesmo_dentro_da_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        fs::create_dir_all(base.join(".ghreposync")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(base.join(".ghreposync"), base.join("repo")).unwrap();
+        #[cfg(unix)]
+        assert!(confine(base, "repo").is_err());
+    }
+
+    #[test]
+    fn recover_pending_mantem_journal_quando_backup_invalido() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let missing = base.join(".repo.ghreposync-old-inexistente");
+        let store = Arc::new(FsStateStore::new());
+        let updater = FsArtifactUpdater::new(store, Arc::new(ProgressBus::new()));
+        write_journal(
+            base,
+            "repo",
+            &json!({"name": "repo", "zip_only": false, "backup": missing.to_string_lossy(), "phase": "prepared"}),
+        )
+        .unwrap();
+        assert!(updater.recover_pending(base, None, 0.0).is_empty());
+        assert!(journal_path(base, "repo").exists());
+    }
+
+    #[tokio::test]
+    async fn rollback_restaura_backup_mais_antigo_e_poda_meio() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        for (name, content) in [
+            ("repo.bak-20260101-000001", "v0"),
+            ("repo.bak-20260102-000001", "v1"),
+            ("repo.bak-20260103-000001", "v2"),
+        ] {
+            fs::create_dir_all(base.join(name)).unwrap();
+            fs::write(base.join(name).join("state.txt"), content).unwrap();
+        }
+        fs::create_dir_all(base.join("repo")).unwrap();
+        fs::write(base.join("repo/state.txt"), "atual").unwrap();
+        let store = Arc::new(FsStateStore::new());
+        let updater = FsArtifactUpdater::new(store, Arc::new(ProgressBus::new()));
+        updater
+            .rollback_one(base, "repo", Some(false))
+            .await
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(base.join("repo/state.txt")).unwrap(),
+            "v0"
+        );
+        assert!(list_backups(base, "repo", false).is_empty());
+        assert!(!journal_path(base, "repo").exists());
+
+        for stamp in [
+            "20260101-000001",
+            "20260102-000001",
+            "20260103-000001",
+            "20260104-000001",
+        ] {
+            fs::create_dir_all(base.join(format!("keep.bak-{stamp}"))).unwrap();
+        }
+        prune_backups(base, "keep", false);
+        let left: Vec<String> = list_backups(base, "keep", false)
+            .into_iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            left,
+            vec![
+                "keep.bak-20260104-000001".to_string(),
+                "keep.bak-20260101-000001".to_string()
+            ]
+        );
     }
 
     #[test]

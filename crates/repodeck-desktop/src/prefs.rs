@@ -26,14 +26,26 @@ impl Default for UiPrefs {
     }
 }
 
-pub fn config_dir() -> PathBuf {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(xdg).join("repodeck");
+fn config_base(xdg: Option<&std::ffi::OsStr>, home: Option<&Path>) -> PathBuf {
+    if let Some(xdg) = xdg.map(Path::new).filter(|path| path.is_absolute()) {
+        return xdg.to_path_buf();
     }
+    if let Some(home) = home {
+        return home.join(".config");
+    }
+    std::env::temp_dir().join("repodeck-config")
+}
+
+fn config_base_env() -> PathBuf {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
     let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".config").join("repodeck")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    config_base(xdg.as_deref(), home.as_deref())
+}
+
+pub fn config_dir() -> PathBuf {
+    config_base_env().join("repodeck")
 }
 
 pub fn prefs_path() -> PathBuf {
@@ -45,15 +57,7 @@ pub fn prefs_path_in(config_home: &Path) -> PathBuf {
 }
 
 pub fn legacy_prefs_path() -> PathBuf {
-    let base = if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        PathBuf::from(xdg)
-    } else {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".config")
-    };
-    base.join("githubreposync").join("ui.json")
+    config_base_env().join("githubreposync").join("ui.json")
 }
 
 pub fn load_prefs() -> UiPrefs {
@@ -91,6 +95,10 @@ pub fn save_prefs_to(path: &Path, prefs: &UiPrefs) -> Result<(), String> {
     tmp.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     tmp.persist(path).map_err(|e| e.error.to_string())?;
+    #[cfg(unix)]
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
 
@@ -113,6 +121,21 @@ mod tests {
         save_prefs_to(&path, &prefs).unwrap();
         assert_eq!(load_prefs_from(&path), prefs);
         assert!(path.ends_with("repodeck/ui.json"));
+    }
+
+    #[test]
+    fn config_base_respeita_xdg_absoluto_e_cai_para_home_ou_temp() {
+        let xdg = Path::new("/tmp/xdg");
+        let rel = Path::new("relativo");
+        let home = Path::new("/home/u");
+        assert_eq!(config_base(Some(xdg.as_os_str()), Some(home)), xdg);
+        assert_eq!(
+            config_base(Some(rel.as_os_str()), Some(home)),
+            home.join(".config")
+        );
+        assert_eq!(config_base(None, Some(home)), Path::new("/home/u/.config"));
+        let temp_fallback = config_base(None, None);
+        assert!(temp_fallback.ends_with("repodeck-config"));
     }
 
     #[test]
