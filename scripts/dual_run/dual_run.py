@@ -14,12 +14,12 @@ fixture compartilhado (`fixtures/dual-run/`) sem tocar na rede. O código v1
 não é alterado: `run_python_server.py` apenas injeta o mock em memória.
 
 Uso:
-    cargo build -p ghs-server
+    cargo build -p repodeck-server
     .venv/bin/python scripts/dual_run/dual_run.py
 
 Variáveis:
-    GHS_RUST_SERVER   caminho do binário githubreposync-server
-    GHS_PYTHON        interpretador com dependências da v1 (fastapi/uvicorn)
+    REPODECK_RUST_SERVER   caminho do binário repodeck-server
+    REPODECK_PYTHON        interpretador com dependências da v1 (fastapi/uvicorn)
 """
 from __future__ import annotations
 
@@ -128,6 +128,7 @@ def clean_env(sandbox: Path) -> dict[str, str]:
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "GITHUB_TOKEN": "",
+        "REPODECK_ALLOW_REMOTE": "0",
         "GHREPOSYNC_ALLOW_REMOTE": "0",
     }
 
@@ -254,10 +255,10 @@ def main() -> int:
     parser.add_argument(
         "--rust-server",
         default=os.environ.get(
-            "GHS_RUST_SERVER", str(ROOT / "target" / "debug" / "githubreposync-server")
+            "REPODECK_RUST_SERVER", str(ROOT / "target" / "debug" / "repodeck-server")
         ),
     )
-    parser.add_argument("--python", default=os.environ.get("GHS_PYTHON"))
+    parser.add_argument("--python", default=os.environ.get("REPODECK_PYTHON"))
     parser.add_argument("--keep", action="store_true", help="não apaga o sandbox temporário")
     parser.add_argument("--report", help="grava o relatório JSON neste caminho")
     args = parser.parse_args()
@@ -266,7 +267,7 @@ def main() -> int:
     if not rust_server.is_file():
         print(
             f"Binário Rust não encontrado: {rust_server}. "
-            "Rode: cargo build -p ghs-server",
+            "Rode: cargo build -p repodeck-server",
             file=sys.stderr,
         )
         return 2
@@ -275,7 +276,7 @@ def main() -> int:
         venv_python = ROOT / ".venv" / "bin" / "python"
         python_bin = str(venv_python) if venv_python.exists() else sys.executable
 
-    work = Path(tempfile.mkdtemp(prefix="ghs-dual-run-"))
+    work = Path(tempfile.mkdtemp(prefix="repodeck-dual-run-"))
     servers: list[tuple[str, subprocess.Popen, Path]] = []
     mock = None
     report: list[dict] = []
@@ -307,8 +308,8 @@ def main() -> int:
         rust_port = free_port()
         rust_env = clean_env(rs_sandbox)
         rust_env["RUST_LOG"] = "warn"
-        rust_env["GHREPOSYNC_GITHUB_API_BASE"] = api_base
-        rust_env["GHS_TEST_DOWNLOAD_FILE"] = str(fixture_zip)
+        rust_env["REPODECK_GITHUB_API_BASE"] = api_base
+        rust_env["REPODECK_TEST_DOWNLOAD_FILE"] = str(fixture_zip)
         rust_log = rs_sandbox / "server.log"
         rust_handle = rust_log.open("w")
         rust_proc = subprocess.Popen(
@@ -336,10 +337,10 @@ def main() -> int:
         py_env = clean_env(py_sandbox)
         py_env.update(
             {
-                "GHS_DUAL_WORKDIR": str(py_work),
-                "GHS_DUAL_DOWNLOAD_FILE": str(fixture_zip),
-                "GHS_DUAL_API_BASE": api_base,
-                "GHS_DUAL_PORT": str(py_port),
+                "REPODECK_DUAL_WORKDIR": str(py_work),
+                "REPODECK_DUAL_DOWNLOAD_FILE": str(fixture_zip),
+                "REPODECK_DUAL_API_BASE": api_base,
+                "REPODECK_DUAL_PORT": str(py_port),
                 "PYTHONPATH": str(ROOT),
             }
         )

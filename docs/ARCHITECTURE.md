@@ -1,4 +1,4 @@
-# Arquitetura (guia rápido) — GithubRepo-sync
+# Arquitetura (guia rápido) — RepoDeck
 
 > Diagnóstico histórico, fontes e plano: [`archive/ARQUITETURA-RECOMENDADA.md`](archive/ARQUITETURA-RECOMENDADA.md).
 > Contrato de dados: [`CONTRACT.md`](CONTRACT.md).

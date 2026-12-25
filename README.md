@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="static/icon-180.png" width="120" alt="GithubRepo-sync">
+  <img src="static/icon-180.png" width="120" alt="RepoDeck">
 </p>
 
-<h1 align="center">GithubRepo-sync</h1>
+<h1 align="center">RepoDeck</h1>
 
 <p align="center">
   <strong>Atualizador local de repositórios do GitHub baixados em ZIP.</strong><br>
@@ -43,9 +43,9 @@ libvulkan1`; no macOS/Windows, toolchain Rust + dependências do sistema.
 
 ```bash
 # App desktop + servidor headless
-cargo build --release -p ghs-desktop -p ghs-server
-./target/release/githubreposync                 # app nativo
-./target/release/githubreposync-server --port 8000  # API v1 / automação
+cargo build --release -p repodeck-desktop -p repodeck-server
+./target/release/repodeck                 # app nativo
+./target/release/repodeck-server --port 8000  # API v1 / automação
 ```
 
 Pacotes prontos: `packaging/linux/package.sh` (tar.gz/deb),
@@ -87,7 +87,7 @@ uvicorn app:app --port 8000
 Ou com ícone na bandeja (abre o navegador sozinho; fechar o ícone para o servidor):
 
 ```bash
-./githubreposync.sh       # porta 8000
+./githubreposync.sh       # porta 8000 (launcher legado v1)
 ./githubreposync.sh 8123  # outra porta
 ```
 
@@ -98,14 +98,16 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 | Variável | Padrão | Para quê |
 |---|---|---|
 | `GITHUB_TOKEN` | vazio | Token só-leitura do GitHub; eleva a cota de 60 para 5000 req/hora |
-| `GHREPOSYNC_PORT` | `8000` | Porta padrão do servidor e do ícone na bandeja |
-| `GHREPOSYNC_HOST` | `127.0.0.1` | Host de bind; qualquer host não-loopback exige o modo remoto |
-| `GHREPOSYNC_ALLOW_REMOTE` | `0` | `1` libera acesso remoto (exige `GHREPOSYNC_REMOTE_TOKEN`) |
-| `GHREPOSYNC_REMOTE_TOKEN` | vazio | Segredo (16+ caracteres, `[A-Za-z0-9_-]`) exigido em `/api/*` no modo remoto |
-| `GHREPOSYNC_LOG_FILE` | vazio | Opcional: grava o log também em arquivo |
+| `REPODECK_PORT` | `8000` | Porta padrão do servidor e do ícone na bandeja |
+| `REPODECK_HOST` | `127.0.0.1` | Host de bind; qualquer host não-loopback exige o modo remoto |
+| `REPODECK_ALLOW_REMOTE` | `0` | `1` libera acesso remoto (exige `REPODECK_REMOTE_TOKEN`) |
+| `REPODECK_REMOTE_TOKEN` | vazio | Segredo (16+ caracteres, `[A-Za-z0-9_-]`) exigido em `/api/*` no modo remoto |
+| `REPODECK_LOG_FILE` | vazio | Opcional: grava o log também em arquivo |
 
-> Compatibilidade: as variáveis legadas `ALLDOWN_*` e `REPOREFRESH_PORT` continuam
-> aceitas como fallback quando a variável nova não está definida.
+> Compatibilidade: o RepoDeck aceita `GHREPOSYNC_*`, `ALLDOWN_*` e `REPOREFRESH_PORT`
+> como fallback legado; a v1 Python congelada em `v1.x` continua usando o prefixo
+> antigo `GHREPOSYNC_*`. O diretório de estado `.ghreposync/` é preservado para
+> compatibilidade bidirecional com a v1/v2.0.0.
 
 ## Atalhos da interface
 
@@ -138,7 +140,14 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 ## Estrutura
 
 ```
-├── app.py                  # FastAPI: composition root, rotas finas e middlewares
+├── crates/                 # workspace Rust (v2)
+│   ├── repodeck-domain/     # modelos, validação e erros
+│   ├── repodeck-application/# casos de uso, ports, progresso e log
+│   ├── repodeck-adapters/   # FS, .env, state, scanner, GitHub, updater ZIP
+│   ├── repodeck-platform/   # bandeja SNI e instância única
+│   ├── repodeck-server/     # API HTTP v1 em Axum (binário repodeck-server)
+│   └── repodeck-desktop/    # app nativo GPUI Kit (binário repodeck)
+├── app.py                  # v1 legado: FastAPI, rotas grossas e middlewares
 ├── core/
 │   ├── application/        # casos de uso (check, update), ports e erros de domínio
 │   ├── contract.py         # contrato canônico das respostas (Pydantic) + response_model
@@ -166,7 +175,7 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 │   └── archive/            # planos e auditorias históricas
 ├── .github/workflows/ci.yml
 ├── tray.py                 # app opcional com ícone na bandeja (Linux)
-├── githubreposync.sh       # lançador auto-reparável (cria/repara .venv e abre o tray)
+├── githubreposync.sh       # lançador legado v1 (cria/repara .venv e abre o tray)
 ├── reporefresh.sh          # alias legado de compatibilidade
 ├── pyproject.toml          # metadados + lint (ruff) + pytest
 ├── requirements.txt        # runtime (API + web)
@@ -181,12 +190,12 @@ status incorreto quando ambos existem.
 
 ## Atualizando de versões antigas
 
-A renomeação para **GithubRepo-sync** preserva quem já usava o app:
+A renomeação para **RepoDeck** (antes GithubRepo-sync) preserva quem já usava o app:
 
-- pastas de estado `.alldown/` são migradas automaticamente para `.ghreposync/`;
-- preferências do navegador (`alldown.*`) são lidas uma vez e migradas para `ghreposync.*`;
-- variáveis `ALLDOWN_*` / `REPOREFRESH_PORT` continuam funcionando como fallback;
-- o lançador `reporefresh.sh` redireciona para `githubreposync.sh` e o atalho antigo da bandeja é substituído;
+- estado em `.ghreposync/` é mantido compatível (e `.alldown/` legado é migrado automaticamente);
+- preferências da UI: `githubreposync/ui.json` legado é lido como fallback de `repodeck/ui.json`;
+- variáveis `REPODECK_*` são canônicas; `GHREPOSYNC_*`, `ALLDOWN_*` e `REPOREFRESH_PORT` continuam aceitas como fallback no Rust;
+- o código/frontend Python/JS da v1 continua congelado como legado compatível (prefixo antigo `GHREPOSYNC_*`, launcher `githubreposync.sh`/`reporefresh.sh`);
 - journals de troca interrompida e backups antigos continuam sendo reconhecidos.
 
 ## Validar alterações
@@ -219,7 +228,7 @@ Ver [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ## Operação segura
 
-- Mantenha o Uvicorn em `127.0.0.1`; não exponha esta API sem autenticação própria. `GHREPOSYNC_ALLOW_REMOTE=1` remove o bloqueio local e exige `GHREPOSYNC_REMOTE_TOKEN` (16+ caracteres): sem ele o servidor não sobe e todo `/api/*` exige o segredo (header `Authorization: Bearer`, `X-Ghreposync-Token` ou login em `/api/auth`).
+- Mantenha o Uvicorn em `127.0.0.1`; não exponha esta API sem autenticação própria. `REPODECK_ALLOW_REMOTE=1` (ou `GHREPOSYNC_ALLOW_REMOTE=1` legado) remove o bloqueio local e exige `REPODECK_REMOTE_TOKEN` (16+ caracteres): sem ele o servidor não sobe e todo `/api/*` exige o segredo (header `Authorization: Bearer`, `X-RepoDeck-Token`/`X-Ghreposync-Token` ou login em `/api/auth`).
 - Use branch explícita no mapeamento quando quiser fixar uma branch; sem branch, o app consulta a branch padrão do repositório. Mapeamentos criados pela interface registram `branch_explicit`; arquivos legados com `branch: "main"` continuam compatíveis com fallback automático.
 - `.ghreposync`, arquivos de estado, backups e ZIPs têm limites de tamanho, escrita atômica, quarentena de estado corrompido e swap transacional com journal para recuperação após queda.
 

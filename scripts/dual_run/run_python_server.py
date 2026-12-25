@@ -13,14 +13,14 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKDIR = Path(os.environ["GHS_DUAL_WORKDIR"])
-DOWNLOAD_FILE = Path(os.environ["GHS_DUAL_DOWNLOAD_FILE"])
-API_BASE = os.environ["GHS_DUAL_API_BASE"]
-PORT = int(os.environ["GHS_DUAL_PORT"])
+WORKDIR = Path(os.environ["REPODECK_DUAL_WORKDIR"])
+DOWNLOAD_FILE = Path(os.environ["REPODECK_DUAL_DOWNLOAD_FILE"])
+API_BASE = os.environ["REPODECK_DUAL_API_BASE"]
+PORT = int(os.environ["REPODECK_DUAL_PORT"])
 
 sys.path.insert(0, str(REPO_ROOT))
 os.chdir(WORKDIR)
-os.environ.pop("GHS_DUAL_WORKDIR", None)
+os.environ.pop("REPODECK_DUAL_WORKDIR", None)
 
 import core.github as gh  # noqa: E402
 import core.updater as updater_module  # noqa: E402

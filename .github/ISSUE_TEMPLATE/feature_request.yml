@@ -1,5 +1,5 @@
 name: Ideia / melhoria
-description: Sugira uma melhoria para o GithubRepo-sync
+description: Sugira uma melhoria para o RepoDeck
 labels: ["enhancement"]
 body:
   - type: textarea

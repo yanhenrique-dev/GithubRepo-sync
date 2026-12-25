@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Empacota o GithubRepo-sync para Linux (tar.gz portátil + .deb opcional).
+# Empacota o RepoDeck para Linux (tar.gz portátil + .deb opcional).
 #
 # Uso:
 #   packaging/linux/package.sh [caminho-do-binario]
@@ -11,32 +11,32 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BINARY="${1:-$ROOT/target/release/githubreposync}"
+BINARY="${1:-$ROOT/target/release/repodeck}"
 VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/Cargo.toml" | head -1)}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
 ARCH="${ARCH:-$(uname -m)}"
-NAME="githubreposync-${VERSION}-linux-${ARCH}"
+NAME="repodeck-${VERSION}-linux-${ARCH}"
 STAGE="$OUT_DIR/$NAME"
 
 if [ ! -x "$BINARY" ]; then
   echo "Binário não encontrado ou sem permissão de execução: $BINARY" >&2
-  echo "Rode antes: cargo build --release -p ghs-desktop" >&2
+  echo "Rode antes: cargo build --release -p repodeck-desktop" >&2
   exit 1
 fi
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/usr/bin" "$STAGE/usr/share/applications" \
-  "$STAGE/usr/share/icons/hicolor/180x180/apps" "$STAGE/usr/share/doc/githubreposync"
-install -m 0755 "$BINARY" "$STAGE/usr/bin/githubreposync"
-SERVER="$(dirname "$BINARY")/githubreposync-server"
+  "$STAGE/usr/share/icons/hicolor/180x180/apps" "$STAGE/usr/share/doc/repodeck"
+install -m 0755 "$BINARY" "$STAGE/usr/bin/repodeck"
+SERVER="$(dirname "$BINARY")/repodeck-server"
 if [ -x "$SERVER" ]; then
-  install -m 0755 "$SERVER" "$STAGE/usr/bin/githubreposync-server"
+  install -m 0755 "$SERVER" "$STAGE/usr/bin/repodeck-server"
 fi
-install -m 0644 "$ROOT/packaging/linux/githubreposync.desktop" \
-  "$STAGE/usr/share/applications/githubreposync.desktop"
+install -m 0644 "$ROOT/packaging/linux/repodeck.desktop" \
+  "$STAGE/usr/share/applications/repodeck.desktop"
 install -m 0644 "$ROOT/static/icon-180.png" \
-  "$STAGE/usr/share/icons/hicolor/180x180/apps/githubreposync.png"
-install -m 0644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/githubreposync/LICENSE"
+  "$STAGE/usr/share/icons/hicolor/180x180/apps/repodeck.png"
+install -m 0644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/repodeck/LICENSE"
 
 mkdir -p "$OUT_DIR"
 TARBALL="$OUT_DIR/$NAME.tar.gz"
@@ -51,7 +51,7 @@ if command -v dpkg-deb >/dev/null 2>&1; then
   mkdir -p "$DEB_ROOT/DEBIAN"
   cp -a "$STAGE/usr" "$DEB_ROOT/usr"
   cat > "$DEB_ROOT/DEBIAN/control" <<EOF
-Package: githubreposync
+Package: repodeck
 Version: $DEB_VERSION
 Section: utils
 Priority: optional
@@ -62,8 +62,8 @@ Description: Atualizador local de repositórios do GitHub baixados em ZIP
 Depends: libgtk-3-0, libwebkit2gtk-4.1-0, libvulkan1
 EOF
   dpkg-deb --build --root-owner-group "$DEB_ROOT" \
-    "$OUT_DIR/githubreposync_${DEB_VERSION}_${DEB_ARCH}.deb" >/dev/null
-  echo "Pacote Debian: $OUT_DIR/githubreposync_${DEB_VERSION}_${DEB_ARCH}.deb"
+    "$OUT_DIR/repodeck_${DEB_VERSION}_${DEB_ARCH}.deb" >/dev/null
+  echo "Pacote Debian: $OUT_DIR/repodeck_${DEB_VERSION}_${DEB_ARCH}.deb"
 else
   echo "dpkg-deb não encontrado; .deb opcional não gerado (tar.gz gerado)."
 fi

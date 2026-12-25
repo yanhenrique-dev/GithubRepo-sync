@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=RepoDeck
+Comment=Atualizador local de repositórios do GitHub
+Exec=repodeck
+Icon=repodeck
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=false
+StartupWMClass=repodeck

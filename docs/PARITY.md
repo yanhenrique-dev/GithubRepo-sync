@@ -11,20 +11,20 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 
 | Área | v1 fonte | Rust | Status |
 |---|---|---|---|
-| Validação de URL GitHub, owner/repo, branch, nome local, backups | `core/scanner.py`, `core/github.py`, `core/updater.py` | `ghs-domain::validation` | ✅ |
-| Modelos e JSON do contrato (scan/check/update/rollback/token/etc.) | `core/contract.py` | `ghs-domain::models` | ✅ (snapshots equivalentes; OpenAPI Rust ainda não gerado) |
-| Erros de domínio + status HTTP/Retry-After | `core/application/errors.py` | `ghs-domain::errors` | ✅ |
-| Settings/.env (GHREPOSYNC_* + legado, token atômico, validate) | `core/settings.py` | `ghs-adapters::settings` | ✅ |
-| State store atômico, .bak, quarentena/restauração, migração .alldown | `core/state.py` | `ghs-adapters::state` | ✅ |
-| Metadados dentro de ZIP/pasta (package.json, pyproject, README… ) | `core/zipmeta.py` | `ghs-adapters::zipmeta` | ✅ |
-| Scanner (pastas/zips, owner__repo, mapping, backups ignorados) | `core/scanner.py` | `ghs-adapters::scanner` | ✅ |
-| GitHub client (fetch, cache, branch default, rename, suggest, quota, 401/429) | `core/github.py` | `ghs-adapters::github` | ✅ |
-| Download seguro (https/hosts/IP/DNS/redirect/limites/progresso) | `core/updater.py` | `ghs-adapters::updater` | ✅ |
-| Extração ZIP segura (Zip-Slip/limites/symlinks) | `core/updater.py` | `ghs-adapters::updater` | ✅ |
-| Swap atômico, journal fsync, recuperação, backup/retenção, rollback, modo zip | `core/updater.py` | `ghs-adapters::updater` | ✅ |
-| Progresso/Log bus + casos de uso (scan/check/map/update/rollback/token) | `core/application/*`, `app.py` | `ghs-application` | ✅ |
-| API HTTP v1, auth local/remota, cookie/headers legados, CSP/headers | `app.py` | `ghs-server` | ✅ |
-| Binário `githubreposync-server` (CLI/env/`.env`) | `app.py` + uvicorn | `ghs-server/src/main.rs` | ✅ |
+| Validação de URL GitHub, owner/repo, branch, nome local, backups | `core/scanner.py`, `core/github.py`, `core/updater.py` | `repodeck-domain::validation` | ✅ |
+| Modelos e JSON do contrato (scan/check/update/rollback/token/etc.) | `core/contract.py` | `repodeck-domain::models` | ✅ (snapshots equivalentes; OpenAPI Rust ainda não gerado) |
+| Erros de domínio + status HTTP/Retry-After | `core/application/errors.py` | `repodeck-domain::errors` | ✅ |
+| Settings/.env (`REPODECK_*` + legado `GHREPOSYNC_*`/`ALLDOWN_*`, token atômico, validate) | `core/settings.py` | `repodeck-adapters::settings` | ✅ |
+| State store atômico, .bak, quarentena/restauração, migração .alldown | `core/state.py` | `repodeck-adapters::state` | ✅ |
+| Metadados dentro de ZIP/pasta (package.json, pyproject, README… ) | `core/zipmeta.py` | `repodeck-adapters::zipmeta` | ✅ |
+| Scanner (pastas/zips, owner__repo, mapping, backups ignorados) | `core/scanner.py` | `repodeck-adapters::scanner` | ✅ |
+| GitHub client (fetch, cache, branch default, rename, suggest, quota, 401/429) | `core/github.py` | `repodeck-adapters::github` | ✅ |
+| Download seguro (https/hosts/IP/DNS/redirect/limites/progresso) | `core/updater.py` | `repodeck-adapters::updater` | ✅ |
+| Extração ZIP segura (Zip-Slip/limites/symlinks) | `core/updater.py` | `repodeck-adapters::updater` | ✅ |
+| Swap atômico, journal fsync, recuperação, backup/retenção, rollback, modo zip | `core/updater.py` | `repodeck-adapters::updater` | ✅ |
+| Progresso/Log bus + casos de uso (scan/check/map/update/rollback/token) | `core/application/*`, `app.py` | `repodeck-application` | ✅ |
+| API HTTP v1, auth local/remota, cookie/headers legados, CSP/headers | `app.py` | `repodeck-server` | ✅ |
+| Binário `repodeck-server` (CLI/env/`.env`) | `app.py` + uvicorn | `repodeck-server/src/main.rs` | ✅ |
 | Dual-run Python v1 × Rust v2 (JSON, disco, backups, rollback, leitura cruzada) | harness `scripts/dual_run/dual_run.py` | 9 passos com paridade total | ✅ |
 
 ## Testes
@@ -32,18 +32,18 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Suíte | v1 | Rust atual |
 |---|---|---|
 | Testes de domínio/validação/modelos | Python | 7 ✅ |
-| Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
+| Testes de settings/state/zipmeta/scanner/github/updater | Python | 25 ✅ |
 | Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
 | Testes de API HTTP/auth/contrato | Python | 7 ✅ |
 | Testes de view-model/i18n/prefs/shortcuts/token/batch + titlebar headless do desktop | JS | 12 ✅ |
 | Testes de bandeja SNI e instância única | — | 2 ✅ |
-| Total | 201 Python + 54 JS | **54 Rust** |
+| Total | 201 Python + 54 JS | **55 Rust** |
 
 ## Frontend GPUI Kit 1.1.0
 
 | Área | Status |
 |---|---|
-| Workspace member `ghs-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
+| Workspace member `repodeck-desktop` + `gpui-kit = "=1.1.0"` | ✅ |
 | Backend local em processo (`FsSettings`/`FsStateStore`/`FsDiscovery`/`ReqwestGitHubClient`/`FsArtifactUpdater`) | ✅ |
 | Barra personalizada (titlebar) | ✅ `TitleBar` do GPUI Kit com `WindowDecorations::Client`, altura 48px, paleta v1, marca SVG `#i-mark` e “Aparência” na navegação; opções de janela cobertas por teste headless |
 | Barra de rolagem personalizada | ✅ páginas usam `.overflow_y_scrollbar()` (overlay do GPUI Kit) com trilho transparente e thumb nas cores da paleta v1 |
@@ -62,12 +62,12 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Atalhos globais E/C com opt-out | ✅ `KeyBinding` em contexto `GhWorkspace && !Input` (não dispara em campos de texto), switch "Atalhos de teclado" + `shortcut_allowed` testado |
 | i18n pt-BR | ✅ `rust-i18n` 4.2 + `locales/ui.yml` (pt-BR/en), `extend!(gpui_component)` e `set_locale("pt-BR")` |
 | Acessibilidade AccessKit | ✅ `accessibility_id`/`accessibility_label` em botões, inputs, switches e DataTable; `LiveRegion` para o status; `cell_label` na tabela |
-| Preferências em XDG | ✅ `XDG_CONFIG_HOME/githubreposync/ui.json` (dark, auto_scan, shortcuts, base_path, filter) com escrita atômica e testes |
+| Preferências em XDG | ✅ `XDG_CONFIG_HOME/repodeck/ui.json` (dark, auto_scan, shortcuts, base_path, filter) com escrita atômica e testes |
 | Bandeja/SNI | ✅ `ksni` (StatusNotifierItem/KDE Plasma) com menu Abrir janela/Sair; fallback silencioso sem watcher/D-Bus |
-| Instância única | ✅ lock exclusivo `fs2` em `XDG_RUNTIME_DIR/githubreposync.lock` (ou temp) + teste |
+| Instância única | ✅ lock exclusivo `fs2` em `XDG_RUNTIME_DIR/repodeck.lock` (ou temp) + teste |
 | Empacotamento Linux | ✅ `package.sh` gera `.tar.gz` (desktop + servidor + desktop entry/ícone/licença) e `.deb`; validado no runner `ubuntu-24.04` |
 | Empacotamento macOS | ✅ `package.sh` gera `.app` + `.tar.gz` + DMG/`.icns`; validado no runner `macos-latest` |
-| Empacotamento Windows | ✅ `package.ps1` + `githubreposync.iss` geram ZIP portátil e instalador Inno Setup; validado no runner `windows-latest` |
+| Empacotamento Windows | ✅ `package.ps1` + `repodeck.iss` geram ZIP portátil e instalador Inno Setup; validado no runner `windows-latest` |
 | Release CI (3 SOs, checksums, GitHub Release) | ✅ `.github/workflows/release.yml` validado na tag `v2.0.0-rc.1` nos 3 SOs (artefatos + `SHA256SUMS.txt` + release draft) |
 | Cutover v2.0.0 (`master`, versão 2.0.0, tag e release) | ✅ PR #19 integrado em `master`, `Cargo.toml` em 2.0.0 e tag `v2.0.0` publicada |
 | Remoção do código Python/JS do `master` | ⬜ pós 1–2 releases estáveis da v2 (v1.0.1 preservada em `v1.x`) |
@@ -86,11 +86,11 @@ source "$HOME/.cargo/env"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo check -p ghs-desktop
-cargo build -p ghs-server
+cargo check -p repodeck-desktop
+cargo build -p repodeck-server
 .venv/bin/python scripts/dual_run/dual_run.py
-bash packaging/linux/package.sh target/debug/githubreposync
-bash packaging/macos/package.sh target/debug/githubreposync
+bash packaging/linux/package.sh target/debug/repodeck
+bash packaging/macos/package.sh target/debug/repodeck
 # v1 continua intacta:
 .venv/bin/python -m pytest tests/ -q
 node --test tests/js/*.test.mjs

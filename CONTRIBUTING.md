@@ -1,11 +1,18 @@
-# Contribuindo com o GithubRepo-sync
+# Contribuindo com o RepoDeck
 
-Obrigado por querer ajudar! O projeto é pequeno de propósito: FastAPI + JavaScript
-puro, sem build, sem banco e com foco em integridade dos arquivos locais.
+Obrigado por querer ajudar! O RepoDeck tem dois mundos no mesmo repositório:
+- **v2 (oficial):** workspace Rust (`crates/repodeck-*`) + desktop nativo GPUI Kit e servidor Axum;
+- **v1 (legado compatível):** FastAPI + JavaScript puro em `app.py`/`core/`/`static/`, congelado para rollback e dual-run.
 
 ## Antes de abrir um PR
 
 ```bash
+source "$HOME/.cargo/env"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# v1 legado (continua intacta)
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 

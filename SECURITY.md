@@ -4,8 +4,9 @@
 
 | Versão | Suporte |
 |---|---|
-| 1.0.x | ✅ |
-| < 1.0 | ❌ (atualize para a 1.0.x) |
+| 2.0.x | ✅ |
+| 1.0.x (legado v1.x) | ✅ (correções críticas) |
+| < 1.0 | ❌ (atualize) |
 
 ## Reportando uma vulnerabilidade
 
@@ -19,9 +20,10 @@ Inclua: descrição, impacto, passos para reproduzir e, se possível, uma sugest
 
 - **Local por padrão.** O servidor escuta em `127.0.0.1` e o middleware rejeita Host
   header e cliente fora do loopback.
-- **Modo remoto explícito.** `GHREPOSYNC_ALLOW_REMOTE=1` exige um
-  `GHREPOSYNC_REMOTE_TOKEN` forte (16+ caracteres) e autentica todas as rotas `/api/*`
-  por Bearer, header `X-Ghreposync-Token` ou cookie HttpOnly emitido em `POST /api/auth`.
+- **Modo remoto explícito.** `REPODECK_ALLOW_REMOTE=1` (ou `GHREPOSYNC_ALLOW_REMOTE=1`
+  legado) exige um `REPODECK_REMOTE_TOKEN` forte (16+ caracteres) e autentica todas as
+  rotas `/api/*` por Bearer, header `X-RepoDeck-Token`/`X-Ghreposync-Token` legado ou
+  cookie HttpOnly emitido em `POST /api/auth`.
 - **Token do GitHub** fica apenas no `.env` local (permissão 0600), nunca é logado nem
   devolvido pela API.
 - **Operações destrutivas** usam troca atômica no mesmo filesystem, journal com fsync,

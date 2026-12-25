@@ -17,13 +17,13 @@ echo "==> cargo test (workspace)"
 cargo test --workspace
 
 echo "==> dual-run Python v1 x Rust v2"
-cargo build -p ghs-server
+cargo build -p repodeck-server
 .venv/bin/python scripts/dual_run/dual_run.py
 
 echo "==> empacotamento Linux + layout macOS (debug)"
-cargo build -p ghs-desktop
-packaging/linux/package.sh target/debug/githubreposync
-packaging/macos/package.sh target/debug/githubreposync
+cargo build -p repodeck-desktop
+packaging/linux/package.sh target/debug/repodeck
+packaging/macos/package.sh target/debug/repodeck
 
 echo "==> v1 Python (201 testes)"
 .venv/bin/python -m pytest tests/ -q

@@ -1,5 +1,5 @@
 [project]
-name = "githubreposync"
+name = "repodeck"
 version = "1.0.1"
 description = "Atualizador local de repositórios do GitHub baixados em ZIP, com backup, rollback e interface web sem build."
 readme = "README.md"
