@@ -2426,106 +2426,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ghs-adapters"
-version = "2.0.0"
-dependencies = [
- "async-trait",
- "bytes",
- "chrono",
- "futures",
- "ghs-adapters",
- "ghs-application",
- "ghs-domain",
- "percent-encoding",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "url",
- "uuid",
- "wiremock",
- "zip",
-]
-
-[[package]]
-name = "ghs-application"
-version = "2.0.0"
-dependencies = [
- "async-trait",
- "chrono",
- "futures",
- "ghs-domain",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "ghs-desktop"
-version = "2.0.0"
-dependencies = [
- "ghs-adapters",
- "ghs-application",
- "ghs-domain",
- "ghs-platform",
- "gpui-kit",
- "rust-i18n",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "ghs-domain"
-version = "2.0.0"
-dependencies = [
- "percent-encoding",
- "regex",
- "serde",
- "serde_json",
- "thiserror 2.0.24",
- "url",
-]
-
-[[package]]
-name = "ghs-platform"
-version = "2.0.0"
-dependencies = [
- "fs2",
- "ksni",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "ghs-server"
-version = "2.0.0"
-dependencies = [
- "async-trait",
- "axum",
- "clap",
- "dotenvy",
- "ghs-adapters",
- "ghs-application",
- "ghs-domain",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
 name = "gif"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6546,6 +6446,106 @@ name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
+
+[[package]]
+name = "repodeck-adapters"
+version = "2.0.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "futures",
+ "percent-encoding",
+ "regex",
+ "repodeck-adapters",
+ "repodeck-application",
+ "repodeck-domain",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+ "wiremock",
+ "zip",
+]
+
+[[package]]
+name = "repodeck-application"
+version = "2.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures",
+ "repodeck-domain",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "repodeck-desktop"
+version = "2.0.0"
+dependencies = [
+ "gpui-kit",
+ "repodeck-adapters",
+ "repodeck-application",
+ "repodeck-domain",
+ "repodeck-platform",
+ "rust-i18n",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "repodeck-domain"
+version = "2.0.0"
+dependencies = [
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "url",
+]
+
+[[package]]
+name = "repodeck-platform"
+version = "2.0.0"
+dependencies = [
+ "fs2",
+ "ksni",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "repodeck-server"
+version = "2.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "clap",
+ "dotenvy",
+ "repodeck-adapters",
+ "repodeck-application",
+ "repodeck-domain",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
 
 [[package]]
 name = "reqwest"

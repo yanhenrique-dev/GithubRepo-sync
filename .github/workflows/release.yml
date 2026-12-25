@@ -19,18 +19,18 @@ jobs:
             libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev \
             libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1 dpkg
       - run: |
-          cargo build --release -p ghs-desktop -p ghs-server
+          cargo build --release -p repodeck-desktop -p repodeck-server
           packaging/linux/package.sh
       - run: |
           cd dist
           rm -f SHA256SUMS.txt
-          sha256sum githubreposync-*.tar.gz githubreposync_*.deb > SHA256SUMS.txt
+          sha256sum repodeck-*.tar.gz repodeck_*.deb > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
           path: |
-            dist/githubreposync-*.tar.gz
-            dist/githubreposync_*.deb
+            dist/repodeck-*.tar.gz
+            dist/repodeck_*.deb
             dist/SHA256SUMS.txt
 
   macos:
@@ -40,18 +40,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: |
-          cargo build --release -p ghs-desktop -p ghs-server
+          cargo build --release -p repodeck-desktop -p repodeck-server
           packaging/macos/package.sh
       - run: |
           cd dist
           rm -f SHA256SUMS.txt
-          shasum -a 256 githubreposync-*-macos-*.tar.gz githubreposync-*-macos-*.dmg > SHA256SUMS.txt
+          shasum -a 256 repodeck-*-macos-*.tar.gz repodeck-*-macos-*.dmg > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: macos
           path: |
-            dist/githubreposync-*-macos-*.tar.gz
-            dist/githubreposync-*-macos-*.dmg
+            dist/repodeck-*-macos-*.tar.gz
+            dist/repodeck-*-macos-*.dmg
             dist/SHA256SUMS.txt
 
   windows:
@@ -61,13 +61,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: choco install innosetup -y --no-progress
-      - run: cargo build --release -p ghs-desktop -p ghs-server
+      - run: cargo build --release -p repodeck-desktop -p repodeck-server
       - shell: pwsh
         run: ./packaging/windows/package.ps1
       - shell: pwsh
         run: |
           $files = Get-ChildItem dist -File | Where-Object {
-            $_.Name -like "githubreposync-*-windows-*"
+            $_.Name -like "repodeck-*-windows-*"
           }
           $lines = foreach ($f in $files) {
             $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
@@ -78,8 +78,8 @@ jobs:
         with:
           name: windows-x86_64
           path: |
-            dist/githubreposync-*-windows-*.zip
-            dist/githubreposync-*-windows-*-setup.exe
+            dist/repodeck-*-windows-*.zip
+            dist/repodeck-*-windows-*-setup.exe
             dist/SHA256SUMS.txt
 
   publish:
@@ -94,7 +94,7 @@ jobs:
           path: artifacts
       - run: |
           mkdir -p dist
-          find artifacts -type f \( -name 'githubreposync-*' -o -name 'githubreposync_*' \) -exec cp {} dist/ \;
+          find artifacts -type f \( -name 'repodeck-*' -o -name 'repodeck_*' \) -exec cp {} dist/ \;
           find artifacts -name SHA256SUMS.txt -exec cat {} + | sort > dist/SHA256SUMS.txt
           ls -lh dist
       - env:
@@ -105,5 +105,5 @@ jobs:
             gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
           else
             gh release create "${GITHUB_REF_NAME}" dist/* \
-              --draft --title "GithubRepo-sync ${GITHUB_REF_NAME}" --generate-notes
+              --draft --title "RepoDeck ${GITHUB_REF_NAME}" --generate-notes
           fi

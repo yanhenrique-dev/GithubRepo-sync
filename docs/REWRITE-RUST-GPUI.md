@@ -1,9 +1,9 @@
-# Plano de reescrita — GithubRepo-sync em Rust + GPUI Kit 1.1.0
+# Plano de reescrita — RepoDeck em Rust + GPUI Kit 1.1.0
 
 > **Status:** concluído na v2.0.0 — backend/servidor/desktop Rust, dual-run
 > Python × Rust, empacotamento Linux/macOS/Windows e cutover em `master` com
 > tag `v2.0.0` (código Python/JS da v1.0.1 preservado como legado compatível).
-> **Data:** 2026-12-23 · **Versão:** GithubRepo-sync 2.0.0
+> **Data:** 2026-12-23 · **Versão:** RepoDeck 2.0.0
 > **Premissa de nomenclatura:** "Rush" neste documento significa **Rust** — o
 > GPUI Kit 1.1.0 é uma biblioteca Rust e o pedido combina frontend GPUI Kit
 > com backend completo em Rust. Se "Rush" for outra coisa, este plano precisa
@@ -13,10 +13,10 @@
 
 A reescrita será feita em **dois produtos no mesmo workspace Rust**:
 
-1. **`githubreposync-server`** — backend completo em Rust (Tokio + Axum),
+1. **`repodeck-server`** — backend completo em Rust (Tokio + Axum),
    mantendo o contrato HTTP v1 (`/api/*`), a autenticação do modo remoto, o
    estado em disco compatível e todas as regras do motor de atualização.
-2. **`githubreposync`** — aplicativo desktop nativo com frontend **GPUI Kit
+2. **`repodeck`** — aplicativo desktop nativo com frontend **GPUI Kit
    = 1.1.0**, substituindo a SPA vanilla e o navegador, com Biblioteca,
    Atividade, Preferências, bandeja do sistema, notificações, acessibilidade
    AccessKit e empacotamento por plataforma.
@@ -135,7 +135,7 @@ cada família de crates, sem inventar números.
    GPUI; o servidor continua expondo a API v1 para automação e modo
    cliente/servidor. O frontend web antigo fica congelado no branch/tag
    `v1.x` e só é removido no cutover.
-4. **Modo remoto vira modo cliente/servidor nativo:** `githubreposync-server`
+4. **Modo remoto vira modo cliente/servidor nativo:** `repodeck-server`
    com `--allow-remote` + token; o app GPUI pode conectar a esse servidor
    (`RemoteBackend`) ou rodar embutido (`LocalBackend`). O login por token e a
    autenticação Bearer/header/cookie continuam.
@@ -156,7 +156,7 @@ portar testes e comportamentos.
 
 | Método | Rota | Comportamento |
 |---|---|---|
-| GET | `/api/health` | `{ok, service: "GithubRepo-sync", version}` |
+| GET | `/api/health` | `{ok, service: "RepoDeck", version}` |
 | GET | `/api/auth` | `{remote, authenticated}` |
 | POST | `/api/auth` | Login no modo remoto; emite cookie HttpOnly `ghreposync_remote` (SameSite=Strict, Secure em HTTPS) |
 | GET | `/api/scan?path=` | Itens da pasta + mapping/state/config; `local_sha`, `can_rollback`, `last_check` |
@@ -233,9 +233,9 @@ gzip e `Cache-Control` para `/static`.
   leitura/escrita; chaves de UI legadas `alldown.*` → `ghreposync.*` (no
   navegador antigo) e preferências nativas em arquivo de configuração XDG.
 - **Configuração do processo:** `.env` local com prioridade para nomes novos
-  `GHREPOSYNC_*` e fallback legado `ALLDOWN_*`/`REPOREFRESH_PORT`; portas
-  1024–65535; host loopback por padrão; `GHREPOSYNC_ALLOW_REMOTE=1` exige
-  `GHREPOSYNC_REMOTE_TOKEN` de 16+ `[A-Za-z0-9_-]`; log file opcional;
+  `REPODECK_*` e fallback legado `GHREPOSYNC_*`/`ALLDOWN_*`/`REPOREFRESH_PORT`; portas
+  1024–65535; host loopback por padrão; `REPODECK_ALLOW_REMOTE=1` exige
+  `REPODECK_REMOTE_TOKEN` de 16+ `[A-Za-z0-9_-]`; log file opcional;
   `GITHUB_TOKEN` só em `.env` 0600, nunca logado/exibido; `.env` escrito via
   `mkstemp`+fsync (melhoria).
 
@@ -296,7 +296,7 @@ gzip e `Cache-Control` para `/static`.
   reutilização de segunda execução para focar janela; notificações de erro;
   logs por porta; atalho `.desktop` criado/atualizado (e remoção do atalho
   legado `reporefresh.desktop`).
-- Launcher `githubreposync.sh` (auto-reparável na v1) é substituído por
+- Launcher `repodeck.sh` (auto-reparável na v1) é substituído por
   binário Rust empacotado; alias legado pode redirecionar para o binário
   durante uma versão.
 
@@ -317,20 +317,20 @@ gzip e `Cache-Control` para `/static`.
 ### 3.1 Workspace Rust
 
 ```text
-githubreposync/
+repodeck/
 ├── Cargo.toml                  # workspace, resolver=2, edição 2024, rust-version=1.100
 ├── rust-toolchain.toml         # canal estável/MSRV + rustfmt + clippy
 ├── Cargo.lock                  # versionado
 ├── crates/
-│   ├── ghs-domain/             # tipos, newtypes, validação, regras puras, erros
-│   ├── ghs-application/        # casos de uso, portas (traits), eventos, DTOs
-│   ├── ghs-adapters/           # state FS, scanner/zipmeta, github reqwest,
+│   ├── repodeck-domain/             # tipos, newtypes, validação, regras puras, erros
+│   ├── repodeck-application/        # casos de uso, portas (traits), eventos, DTOs
+│   ├── repodeck-adapters/           # state FS, scanner/zipmeta, github reqwest,
 │   │                           # updater zip/swap/journal, settings/.env, logging
-│   ├── ghs-server/             # Axum: rotas v1, auth, middlewares, OpenAPI
-│   ├── ghs-desktop/            # GPUI Kit 1.1.0: app, views, componentes, tema, i18n
-│   ├── ghs-platform/           # tray, single-instance, desktop entry, file dialog
-│   └── ghs-testkit/            # fakes, fixtures, servidor mock, faults de FS
-├── crates/ghs-desktop/locales/
+│   ├── repodeck-server/             # Axum: rotas v1, auth, middlewares, OpenAPI
+│   ├── repodeck-desktop/            # GPUI Kit 1.1.0: app, views, componentes, tema, i18n
+│   ├── repodeck-platform/           # tray, single-instance, desktop entry, file dialog
+│   └── repodeck-testkit/            # fakes, fixtures, servidor mock, faults de FS
+├── crates/repodeck-desktop/locales/
 │   └── ui.yml                  # pt-BR do app + overrides gpui_component
 ├── tests/fixtures/             # snapshots JSON/OpenAPI, estados, ZIPs, pastas
 ├── docs/
@@ -346,40 +346,40 @@ githubreposync/
 ### 3.2 Regra de dependência
 
 ```text
-ghs-domain (puro, sem Tokio/IO/rede)
+repodeck-domain (puro, sem Tokio/IO/rede)
     ▲
-ghs-application (portas + casos de uso; async)
+repodeck-application (portas + casos de uso; async)
     ▲                       ▲
-ghs-adapters            ghs-server (Axum) ──┐
+repodeck-adapters            repodeck-server (Axum) ──┐
     ▲                                        ├── binários:
-ghs-desktop (GPUI) / ghs-platform            │   githubreposync
-    ▲                                        │   githubreposync-server
+repodeck-desktop (GPUI) / repodeck-platform            │   repodeck
+    ▲                                        │   repodeck-server
     └── fala com Backend (Local ou Remote) ──┘
 ```
 
-- `ghs-domain`: `BasePath`, `RepoName`, `Owner`, `RepoSlug`, `CommitSha`,
+- `repodeck-domain`: `BasePath`, `RepoName`, `Owner`, `RepoSlug`, `CommitSha`,
   `BranchName`, `GithubUrl`, `ScanItem`, `CheckedItem`, `UpdateRequest`,
   `ProgressEvent`, `DomainError` (com `RateLimited { retry_after }`,
   `InvalidToken`, `BranchMissing`, `RemoteFailed`, `ForbiddenBase`, ...).
-- `ghs-application`: `ScanBase`, `CheckAll`, `SuggestRepos`, `UpdateArtifact`,
+- `repodeck-application`: `ScanBase`, `CheckAll`, `SuggestRepos`, `UpdateArtifact`,
   `RollbackArtifact`, `TokenService`, `AuthService`, `ProgressBroadcast`;
   traits `RepoStore`, `Remote`, `ArtifactStore`, `Discovery`, `Clock`,
   `EventSink`. Sem `axum`, sem `gpui`, sem `reqwest`.
-- `ghs-adapters`: implementações reais + fakes em `ghs-testkit`.
-- `ghs-server`: rotas finas, `AppState` com `Arc<dyn ...>`, tradução de erros
+- `repodeck-adapters`: implementações reais + fakes em `repodeck-testkit`.
+- `repodeck-server`: rotas finas, `AppState` com `Arc<dyn ...>`, tradução de erros
   para HTTP em um lugar só, compressão/headers/auth/rate limits.
-- `ghs-desktop`: não contém regra de negócio; renderiza estado e chama
+- `repodeck-desktop`: não contém regra de negócio; renderiza estado e chama
   `Backend`.
 
 ### 3.3 Contratos e tipos (melhoria sobre a v1)
 
 - Newtypes validados na construção (`try_from`) em vez de strings validadas em
   vários pontos; `#[serde(transparent)]` para manter JSON idêntico.
-- DTOs de resposta em `ghs-application::dto` com `#[serde(rename_all =
+- DTOs de resposta em `repodeck-application::dto` com `#[serde(rename_all =
   "snake_case")]` e campos opcionais como `Option` com `#[serde(default)]`,
   espelhando `core/contract.py`. Snapshot `openapi.json` gerado por `utoipa` e
   comparado por teste (caminhos + schemas + exemplos).
-- Erros de domínio com `thiserror`; `IntoResponse` só em `ghs-server`; log
+- Erros de domínio com `thiserror`; `IntoResponse` só em `repodeck-server`; log
   técnico em `tracing`, mensagem pública sanitizada.
 - Contrato de progresso vira **event bus** (`tokio::sync::broadcast` +
   snapshot para `/api/progress`): o desktop assina eventos sem polling de
@@ -419,7 +419,7 @@ ghs-desktop (GPUI) / ghs-platform            │   githubreposync
 
 ### 3.6 Servidor e modo remoto
 
-- `githubreposync-server` com `clap` (`--host`, `--port`, `--allow-remote`,
+- `repodeck-server` com `clap` (`--host`, `--port`, `--allow-remote`,
   `--remote-token`, `--log-file`), lendo `.env` e variáveis de ambiente;
   `tower-http` para compressão, limites, timeout, trace; middlewares na mesma
   ordem lógica da v1.
@@ -455,7 +455,7 @@ pub trait Backend: Send + Sync + 'static {
 }
 ```
 
-- `LocalBackend` chama `ghs-application` em processo (padrão do app desktop).
+- `LocalBackend` chama `repodeck-application` em processo (padrão do app desktop).
 - `RemoteBackend` usa `reqwest` contra `server_url` + token, com login em 401
   e retry único do pedido original (equivalente ao `api.js`).
 - `AppState` escolhe backend por configuração (local ou servidor remoto);
@@ -558,7 +558,7 @@ pub trait Backend: Send + Sync + 'static {
    `GPUI_KIT_DRIVER=socket:<path>`; guardar screenshots como artefatos de
    revisão visual. Testes de comportamento obrigatórios ficam no nível 3;
    driver é complemento visual/E2E.
-5. **E2E backend + UI fake/real:** `ghs-server` real com GitHub mockado +
+5. **E2E backend + UI fake/real:** `repodeck-server` real com GitHub mockado +
    `RemoteBackend`; cenários de erro/timeout/reconsulta.
 
 ---
@@ -576,7 +576,7 @@ pub trait Backend: Send + Sync + 'static {
 | `.env` com `.tmp` fixo/sem fsync | `mkstemp` + fsync arquivo/dir + rename atômico + 0600; testes de falha |
 | Estado corrompido podia zerar histórico | Quarentena + `.bak` + validação de schema; migração testada com fixtures v1 |
 | Zip não verificado além do TLS/commit | Manter URL pinada no SHA; adicionar limites/checagens de sanidade e registrar decisão sobre hash/assinatura (issue #9) |
-| Cobertura 0 em `sni`/`tray` | `ghs-platform` testável com traits de OS; tray D-Bus com fakes e testes de desktop entry |
+| Cobertura 0 em `sni`/`tray` | `repodeck-platform` testável com traits de OS; tray D-Bus com fakes e testes de desktop entry |
 | JS sem tipos, sem build | Rust + GPUI Kit; sem runtime JS; view-model puro testado; driver/testes de UI |
 | Dependências e segurança | `Cargo.lock`, `cargo-deny`, `cargo-audit`, `forbid(unsafe_code)`, supply-chain no CI |
 | UX de erros/indeterminados delicada | Modelo de erro tipado + `settle_by_recheck` testado no controller Rust |
@@ -625,12 +625,12 @@ revisão). Detalhe:
 
 - Criar branch `rewrite/rust-gpui`, atualizar rustup para estável ≥1.100,
   instalar libs Linux do GPUI Kit; validar `cargo --version`, Vulkan/Wayland.
-- Spike 1: `cargo new` do `ghs-desktop` com `gpui-kit = "=1.1.0"`, `init(cx)`,
+- Spike 1: `cargo new` do `repodeck-desktop` com `gpui-kit = "=1.1.0"`, `init(cx)`,
   janela hello world, tema claro/escuro, `Input`, `Button`, `DataTable` fake;
   medir tempo de build inicial e cold start.
 - Spike 2: `gpui-kit` `#[gpui_kit::test]` + feature `driver` funcionando no
   ambiente local/CI; capturar screenshot.
-- Spike 3: `ghs-server` Axum hello + middleware de host loopback + OpenAPI.
+- Spike 3: `repodeck-server` Axum hello + middleware de host loopback + OpenAPI.
 - Criar workspace, `rust-toolchain.toml`, lints, CI inicial (fmt/clippy/check),
   ADRs 0001–0006, matriz `docs/PARITY.md` inicial.
 - **Portão:** CI verde; hello world GPUI renderiza e responde a input;
@@ -638,10 +638,10 @@ revisão). Detalhe:
 
 #### M1 — Domínio, contratos e testkit (1 semana)
 
-- `ghs-domain`: newtypes, erros, modelos de scan/check/update/rollback/token/
+- `repodeck-domain`: newtypes, erros, modelos de scan/check/update/rollback/token/
   progress/auth, parsing de URL/nome/branch, regras de status/contagens.
 - DTOs JSON idênticos a `core/contract.py`; fixtures golden e teste de
-  snapshot OpenAPI; `ghs-testkit` com `Clock` falso, FS em memória/falhas,
+  snapshot OpenAPI; `repodeck-testkit` com `Clock` falso, FS em memória/falhas,
   HTTP mock do GitHub.
 - Portar testes puros: `parse_github_url`, `name_to_github`, `strip_branch`,
   validações, `format`, classificação de linhas, counts/queue.
@@ -650,11 +650,11 @@ revisão). Detalhe:
 
 #### M2 — Persistência, settings, scanner e zipmeta (1 semana)
 
-- `ghs-adapters::settings`: `.env` novo+legado, validação de porta/host/
+- `repodeck-adapters::settings`: `.env` novo+legado, validação de porta/host/
   token/remote, escrita atômica mkstemp+fsync.
-- `ghs-adapters::state`: `repos.json`, `.ghreposync/{state,config}.json`,
+- `repodeck-adapters::state`: `repos.json`, `.ghreposync/{state,config}.json`,
   migração `.alldown`, `.bak`, quarentena, symlink/limites, locks e transações.
-- `ghs-adapters::discovery`: scan, filtros de dotfiles/symlink/backup,
+- `repodeck-adapters::discovery`: scan, filtros de dotfiles/symlink/backup,
   `repos.json`-only, zipmeta (prefixo 64 KiB, limites, todos os formatos),
   `tried`/`suggested_repo`.
 - Portar todos os testes de `test_state`, `test_settings`, `test_scanner`,
@@ -666,10 +666,10 @@ revisão). Detalhe:
 
 #### M3 — GitHub client e motor de update (2 semanas)
 
-- `ghs-adapters::github`: reqwest/rustls, headers, cache TTL/limite, branch
+- `repodeck-adapters::github`: reqwest/rustls, headers, cache TTL/limite, branch
   padrão/fallback, rename canônico, suggest, token status/quota, 401/403/429
   com `Retry-After`.
-- `ghs-adapters::updater`: download seguro (SSRF/DNS rebinding/redirects/limites/
+- `repodeck-adapters::updater`: download seguro (SSRF/DNS rebinding/redirects/limites/
   deadline/streaming/progresso), extract seguro (Zip-Slip/limites/symlinks),
   swap transacional + journal + recuperação, backups/retenção, rollback, zip
   mode, locks/serialização.
@@ -683,21 +683,21 @@ revisão). Detalhe:
 
 #### M4 — Aplicação e servidor Axum compatível (1 semana)
 
-- `ghs-application`: casos de uso scan/check/map/mode/backup/update/rollback/
+- `repodeck-application`: casos de uso scan/check/map/mode/backup/update/rollback/
   suggest/token/auth/log/progress; `ProgressBroadcast`; erros de domínio;
   orquestração concorrente.
-- `ghs-server`: rotas v1, middlewares local/remote/auth/headers/compressão/
+- `repodeck-server`: rotas v1, middlewares local/remote/auth/headers/compressão/
   limites, `/api/health` com versão, `/openapi.json`, `/api/progress`.
-- `ghs-server` CLI com `clap`, `.env`, logging `tracing`, graceful shutdown.
+- `repodeck-server` CLI com `clap`, `.env`, logging `tracing`, graceful shutdown.
 - **Harness de paridade:** rodar Python v1 e Rust server com fixtures/mocks
   idênticos e diffar JSON normalizado + árvore de arquivos + backups/journal.
 - **Portão:** todas as rotas verdes no contrato e nos testes de segurança;
-  paridade de respostas e efeitos em disco; binário único `githubreposync-server`
+  paridade de respostas e efeitos em disco; binário único `repodeck-server`
   roda em Linux (e compila nos outros SOs).
 
 #### M5 — Shell desktop, tema e Preferências (1–1,5 semana)
 
-- `ghs-desktop`: inicialização GPUI Kit, `Root`, janela, tema claro/escuro,
+- `repodeck-desktop`: inicialização GPUI Kit, `Root`, janela, tema claro/escuro,
   assets/fontes, i18n pt-BR, `Backend` trait + `LocalBackend` + `RemoteBackend`.
 - Topbar/nav/token badge; tela Preferências completa (`Settings`, switches,
   token mascarado, salvar/remover, quota, nota); `Notification`/diálogos;
@@ -724,7 +724,7 @@ revisão). Detalhe:
 
 - Tela Atividade (log virtualizado, refresh, polling só ativo); notificações
   de sistema opcionais.
-- `ghs-platform`: bandeja Linux/KDE (SNI/ksni) + fallback, atalho desktop,
+- `repodeck-platform`: bandeja Linux/KDE (SNI/ksni) + fallback, atalho desktop,
   single-instance/foco de janela, ícone; integração com janela GPUI.
 - Empacotamento: Linux `.deb`/`.tar.gz` + desktop entry/ícone; macOS `.app`/
   DMG; Windows Inno Setup/ZIP conforme `docs/packaging.md`; release workflow
@@ -743,7 +743,7 @@ revisão). Detalhe:
 - Auditoria de segurança e revisão de acessibilidade; benchmark vs v1;
   atualizar README/docs/CHANGELOG; migrar README para instalação Rust.
 - Publicar `v2.0.0` (binários por SO), marcar `v1.x` como legado; manter
-  `githubreposync-server` compatível; remover código Python/static JS do master
+  `repodeck-server` compatível; remover código Python/static JS do master
   só depois do cutover (ou mover para `legacy/` por 1 release).
 - **Portão final:** matriz de paridade 100%, issues #4/#6/#7/#9/#10/#11/#12
   resolvidas ou explicitamente aceitas, CI 3 SO verde, release assinado/
@@ -785,7 +785,7 @@ revisão). Detalhe:
 - `security`: `cargo deny check`, `cargo audit`, `cargo machete`, varredura
   de segredos; `cargo llvm-cov` com gate (ex.: 80–85% no workspace, 90%+ em
   domínio/aplicação/adapters críticos; UI excluída de linhas de pintura).
-- `build`: `cargo build --release` por SO; smoke `githubreposync-server
+- `build`: `cargo build --release` por SO; smoke `repodeck-server
   --version` e launch do desktop em display virtual quando possível.
 - Cache de Cargo/`sccache`; jobs paralelos; tempos monitorados.
 
@@ -833,7 +833,7 @@ fecha item sem teste correspondente.
   servidor, bandeja, como instalar, como voltar para v1).
 - Se regressão crítica: reinstalar v1 (`release/v1.x`) usando o mesmo estado
   (compatibilidade bidirecional testada) e abrir issue com dados de
-  diagnóstico; `githubreposync-server` Rust pode continuar como daemon headless
+  diagnóstico; `repodeck-server` Rust pode continuar como daemon headless
   se o desktop falhar.
 - Após 1–2 releases estáveis da v2, remover o código Python/JS do master
   (mantendo tag/branch v1) e atualizar docs/README/CI/release.
@@ -846,13 +846,13 @@ fecha item sem teste correspondente.
 |---|---|---|
 | GPUI Kit é relativamente novo (1.0 em 14/12/2026, 1.1 em 21/12) | API/regressões | Pin exato `=1.1.0`; wrappers próprios de componentes; lockfile; testes de UI; atualizar Kit só em PR dedicado com matriz completa |
 | Requisitos de GPU/Vulkan/Wayland e Rust 1.100+ | build/execução em máquinas antigas | Documentar pré-requisitos; CI nos 3 SOs; smoke em CachyOS/Ubuntu; fallback servidor headless; mensagens de erro claras no boot |
-| Bandeja não faz parte do GPUI Kit | perda de bandeja | `ghs-platform` isolado com `ksni`/`tray-icon` + fallback headless; testar em KDE Plasma e ambientes sem watcher |
+| Bandeja não faz parte do GPUI Kit | perda de bandeja | `repodeck-platform` isolado com `ksni`/`tray-icon` + fallback headless; testar em KDE Plasma e ambientes sem watcher |
 | Diferenças de rename/fsync entre Unix e Windows | perda de dados | Abstração `FsOps`, testes em tempdir, estratégia específica Windows, journal idempotente, fault injection |
 | Regressão de segurança ao portar | exploit local/SSRF/zip-slip | Portar testes de segurança primeiro; revisão dedicada; `cargo audit/deny`; fuzzing; mesma ordem de validação de hosts/IPs |
 | Paridade incompleta de UI/UX | funcionalidade perdida | `docs/PARITY.md` viva; testes JS portados um a um; dual-run; gate de release 100% |
 | Falta de tradução pt-BR no Kit | UI misturada | `rust-i18n` + `locales/ui.yml` com overrides; teste de strings críticas |
 | Escopo grande / atraso | projeto não termina | Fases verticais com gates; primeiro backend + servidor útil cedo; não implementar features novas fora da paridade/backlog aprovado |
-| Web/remoto perder acesso | usuários remotos | API v1 + `RemoteBackend` nativo + `githubreposync-server`; web legado congelado em v1.x até decisão futura |
+| Web/remoto perder acesso | usuários remotos | API v1 + `RemoteBackend` nativo + `repodeck-server`; web legado congelado em v1.x até decisão futura |
 | Build lento do GPUI | produtividade/CI | `sccache`, cache de Cargo, workspace enxuto, CI separado para UI/driver |
 
 ---
@@ -903,7 +903,7 @@ cargo add gpui-kit@=1.1.0
 cargo run
 
 # 4. Criar workspace real na raiz do repositório
-# (Cargo.toml workspace + crates/ghs-{domain,application,adapters,server,desktop,platform,testkit})
+# (Cargo.toml workspace + crates/repodeck-{domain,application,adapters,server,desktop,platform,testkit})
 
 # 5. Congelar baseline v1 e gerar fixtures
 .venv/bin/python -m pytest tests/ -q

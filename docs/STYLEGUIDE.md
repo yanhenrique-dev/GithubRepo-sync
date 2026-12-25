@@ -1,4 +1,4 @@
-# STYLEGUIDE — GithubRepo-sync
+# STYLEGUIDE — RepoDeck
 
 Replicação do sistema de design do **OpenCode Console** (`opencode.ai/console`).
 

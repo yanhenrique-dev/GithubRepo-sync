@@ -5,7 +5,7 @@
 
 ## Contexto
 
-A reescrita do GithubRepo-sync para Rust + GPUI Kit 1.1.0 precisa preservar o
+A reescrita do RepoDeck para Rust + GPUI Kit 1.1.0 precisa preservar o
 comportamento da v1 Python (API, estado em disco, segurança) enquanto o produto
 desktop nativo é construído. O plano completo está em
 [`../REWRITE-RUST-GPUI.md`](../REWRITE-RUST-GPUI.md).
@@ -13,14 +13,14 @@ desktop nativo é construído. O plano completo está em
 ## Decisões
 
 1. **Workspace com quatro crates de produção + desktop:**
-   - `ghs-domain`: modelos/DTOs, validação, erros; sem Tokio/rede/FS.
-   - `ghs-application`: portas (`GitHubClient`, `ArtifactUpdater`,
+   - `repodeck-domain`: modelos/DTOs, validação, erros; sem Tokio/rede/FS.
+   - `repodeck-application`: portas (`GitHubClient`, `ArtifactUpdater`,
      `StateStore`, `Discovery`, `SettingsStore`), casos de uso, progresso e log.
-   - `ghs-adapters`: implementações concretas (settings/.env, state store,
+   - `repodeck-adapters`: implementações concretas (settings/.env, state store,
      zipmeta, scanner, reqwest GitHub, updater com ZIP/journal/rollback).
-   - `ghs-server`: Axum 0.8 mantendo rotas/auth/headers da API v1; binário
-     `githubreposync-server`.
-   - `ghs-desktop`: app nativo com `gpui-kit = "=1.1.0"` (iniciado com o shell
+   - `repodeck-server`: Axum 0.8 mantendo rotas/auth/headers da API v1; binário
+     `repodeck-server`.
+   - `repodeck-desktop`: app nativo com `gpui-kit = "=1.1.0"` (iniciado com o shell
      mínimo; views da M5/M6 entram nas próximas fases).
 2. **Toolchain:** Rust stable ≥ 1.100 (exigência do GPUI Kit 1.1.0), edição
    2024, `#![forbid(unsafe_code)]` nos crates próprios.

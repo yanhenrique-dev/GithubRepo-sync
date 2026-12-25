@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/ghs-domain",
-    "crates/ghs-application",
-    "crates/ghs-adapters",
-    "crates/ghs-platform",
-    "crates/ghs-server",
-    "crates/ghs-desktop",
+    "crates/repodeck-domain",
+    "crates/repodeck-application",
+    "crates/repodeck-adapters",
+    "crates/repodeck-platform",
+    "crates/repodeck-server",
+    "crates/repodeck-desktop",
 ]
 
 [workspace.package]

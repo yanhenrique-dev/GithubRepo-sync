@@ -1,4 +1,4 @@
-# Documentação — GithubRepo-sync
+# Documentação — RepoDeck
 
 | Documento | Conteúdo |
 |---|---|
@@ -8,6 +8,6 @@
 | [REWRITE-RUST-GPUI.md](REWRITE-RUST-GPUI.md) | Plano completo de reescrita para Rust + GPUI Kit 1.1.0 (backend, frontend e workflow de migração) |
 | [PARITY.md](PARITY.md) | Matriz viva de paridade v1 Python × v2 Rust |
 | [adr/](adr/) | Decisões arquiteturais da reescrita |
-| [archive/](archive/) | Planos, auditorias e rascunhos históricos (anteriores à renomeação para GithubRepo-sync) |
+| [archive/](archive/) | Planos, auditorias e rascunhos históricos (anteriores à renomeação para RepoDeck) |
 
 Para instalar e usar, comece pelo [README principal](../README.md).

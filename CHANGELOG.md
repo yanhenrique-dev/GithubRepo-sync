@@ -3,6 +3,11 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Mudado
+- **Renomeado para RepoDeck** (antes GithubRepo-sync): crates `repodeck-*`, binários `repodeck` e `repodeck-server`, pacotes Linux/macOS/Windows, app_id, título da janela, bandeja SNI, preferências XDG (`repodeck/ui.json`, com fallback `githubreposync/ui.json`) e variáveis canônicas `REPODECK_*` (com fallback legado `GHREPOSYNC_*`/`ALLDOWN_*`). O diretório de estado `.ghreposync/` e o código Python/JS da v1 permanecem preservados para compatibilidade e rollback.
+
 ## [2.0.0] — 2026-12-24
 
 ### Adicionado

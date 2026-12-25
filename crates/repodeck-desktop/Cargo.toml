@@ -1,0 +1,29 @@
+[package]
+name = "repodeck-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "repodeck"
+path = "src/main.rs"
+
+[features]
+default = []
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+gpui-kit = "=1.1.0"
+repodeck-adapters = { path = "../repodeck-adapters" }
+repodeck-application = { path = "../repodeck-application" }
+repodeck-domain = { path = "../repodeck-domain" }
+repodeck-platform = { path = "../repodeck-platform" }
+rust-i18n = "4.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }

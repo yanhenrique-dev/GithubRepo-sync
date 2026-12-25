@@ -21,9 +21,9 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: cargo fmt --all -- --check
-      - run: cargo clippy -p ghs-domain -p ghs-application -p ghs-adapters -p ghs-platform -p ghs-server --all-targets -- -D warnings
-      - run: cargo test -p ghs-domain -p ghs-application -p ghs-adapters -p ghs-platform -p ghs-server
-      - run: cargo build -p ghs-server
+      - run: cargo clippy -p repodeck-domain -p repodeck-application -p repodeck-adapters -p repodeck-platform -p repodeck-server --all-targets -- -D warnings
+      - run: cargo test -p repodeck-domain -p repodeck-application -p repodeck-adapters -p repodeck-platform -p repodeck-server
+      - run: cargo build -p repodeck-server
       - run: python scripts/dual_run/dual_run.py
 
   desktop:
@@ -39,7 +39,7 @@ jobs:
           sudo apt-get install -y gcc g++ clang libfontconfig-dev libwayland-dev \
             libwebkit2gtk-4.1-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev \
             libzstd-dev libasound2-dev vulkan-validationlayers libvulkan1
-      - run: cargo check -p ghs-desktop
-      - run: cargo clippy -p ghs-desktop --all-targets -- -D warnings
-      - run: cargo build -p ghs-desktop
-      - run: packaging/linux/package.sh target/debug/githubreposync
+      - run: cargo check -p repodeck-desktop
+      - run: cargo clippy -p repodeck-desktop --all-targets -- -D warnings
+      - run: cargo build -p repodeck-desktop
+      - run: packaging/linux/package.sh target/debug/repodeck

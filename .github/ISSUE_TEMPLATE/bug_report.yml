@@ -1,5 +1,5 @@
 name: Bug
-description: Reporte um comportamento incorreto do GithubRepo-sync
+description: Reporte um comportamento incorreto do RepoDeck
 labels: ["bug"]
 body:
   - type: markdown
@@ -25,7 +25,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Versão do GithubRepo-sync
+      label: Versão do RepoDeck
       description: Aparece em /api/health ou no CHANGELOG.md
   - type: dropdown
     id: mode
@@ -33,8 +33,8 @@ body:
       label: Modo de uso
       options:
         - Terminal (uvicorn)
-        - Bandeja (githubreposync.sh / tray.py)
-        - Modo remoto (GHREPOSYNC_ALLOW_REMOTE=1)
+        - Bandeja (SNI/ksni no RepoDeck; tray.py legado da v1)
+        - Modo remoto (REPODECK_ALLOW_REMOTE=1 / GHREPOSYNC_ALLOW_REMOTE=1 legado)
   - type: input
     id: env
     attributes:

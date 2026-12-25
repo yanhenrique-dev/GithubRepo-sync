@@ -5,10 +5,10 @@ a v1 se necessário.
 
 ## O que muda
 
-- **Desktop nativo** `githubreposync` em Rust + GPUI Kit 1.1.0, com telas
+- **Desktop nativo** `repodeck` em Rust + GPUI Kit 1.1.0, com telas
   Biblioteca, Atividade e Preferências, atalhos E/C, i18n pt-BR, AccessKit,
   bandeja SNI (Linux/KDE) e instância única.
-- **Servidor headless** `githubreposync-server` (Axum) mantendo a API HTTP v1
+- **Servidor headless** `repodeck-server` (Axum) mantendo a API HTTP v1
   em `/api/*`, autenticação local/remota, headers de segurança e contrato JSON.
 - **Formato em disco compatível**: `repos.json`, `.ghreposync/state.json`,
   `.ghreposync/config.json`, backups `.bak-*` e journals
@@ -25,7 +25,7 @@ GitHub, sem rede:
 
 ```bash
 source "$HOME/.cargo/env"
-cargo build -p ghs-server
+cargo build -p repodeck-server
 .venv/bin/python scripts/dual_run/dual_run.py
 ```
 
@@ -63,5 +63,5 @@ restaurado. No final, cada backend lê o estado final gravado pelo outro
   apontar para a mesma pasta base continua lendo `repos.json` e
   `.ghreposync/state.json` (validado no `cross-read-scan` do dual-run).
 - Backups `.bak-*` existentes nunca são apagados na migração inicial.
-- Se o desktop falhar, `githubreposync-server` Rust pode rodar como daemon
+- Se o desktop falhar, `repodeck-server` Rust pode rodar como daemon
   headless compatível com o contrato v1.
