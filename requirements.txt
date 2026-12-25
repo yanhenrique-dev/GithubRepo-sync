@@ -1,8 +1,8 @@
 # Runtime (API + interface local). Pinadas para reprodutibilidade.
 # Para o ícone na bandeja no Linux: requirements-tray.txt
 # Para desenvolver/testar: requirements-dev.txt
-fastapi==0.168.4
-uvicorn[standard]==0.58.0
-httpx==0.29.0
-pydantic==2.14.4
-python-dotenv==1.2.4
+fastapi==0.141.1
+uvicorn[standard]==0.52.4
+httpx==0.28.1
+pydantic==2.13.5
+python-dotenv==1.2.3

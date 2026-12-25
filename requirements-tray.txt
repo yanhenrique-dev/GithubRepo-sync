@@ -1,5 +1,5 @@
 # Ícone na bandeja do sistema (Linux). Requer girepository/Gtk-3.0.typelib no sistema.
 -r requirements.txt
 pystray==0.19.5
-pillow==13.0.0
-PyGObject==3.58.2
+pillow==12.3.0
+PyGObject==3.58.1
