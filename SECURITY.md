@@ -4,6 +4,7 @@
 
 | Versão | Suporte |
 |---|---|
+| 2.1.x (atual) | ✅ |
 | 2.0.x | ✅ |
 | 1.0.x (legado v1.x) | ✅ (correções críticas) |
 | < 1.0 | ❌ (atualize) |
@@ -11,7 +12,7 @@
 ## Reportando uma vulnerabilidade
 
 Não abra uma issue pública para vulnerabilidades. Use
-[GitHub Security Advisories](https://github.com/yanhenrique-dev/GithubRepo-sync/security/advisories/new)
+[GitHub Security Advisories](https://github.com/yanhenrique-dev/RepoDeck/security/advisories/new)
 ou fale em privado com o mantenedor (`@yanhenrique-dev`).
 
 Inclua: descrição, impacto, passos para reproduzir e, se possível, uma sugestão de correção.

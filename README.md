@@ -48,11 +48,11 @@ cargo build --release -p repodeck-desktop -p repodeck-server
 ./target/release/repodeck-server --port 8000  # API v1 / automação
 ```
 
-Pacotes prontos: `packaging/linux/package.sh` (tar.gz/deb),
-`packaging/macos/package.sh` (.app/tar.gz/dmg) e
-`packaging/windows/package.ps1` (zip/Inno Setup); releases publicados com
-`SHA256SUMS.txt` pelo workflow `.github/workflows/release.yml`. Guia de
-migração e rollback: [docs/MIGRATION-v2.md](docs/MIGRATION-v2.md).
+Pacotes prontos: [Releases do RepoDeck](https://github.com/yanhenrique-dev/RepoDeck/releases/latest)
+(gerados por `packaging/linux/package.sh`, `packaging/macos/package.sh` e
+`packaging/windows/package.ps1` com `SHA256SUMS.txt` pelo workflow
+`.github/workflows/release.yml`). Guia de migração e rollback:
+[docs/MIGRATION-v2.md](docs/MIGRATION-v2.md).
 
 ## v1 legado (Python/FastAPI) — disponível em `release/v1.x`
 
@@ -63,8 +63,8 @@ migração e rollback: [docs/MIGRATION-v2.md](docs/MIGRATION-v2.md).
 
 ```bash
 # 1. Clone e entre
-git clone https://github.com/yanhenrique-dev/GithubRepo-sync.git
-cd GithubRepo-sync
+git clone https://github.com/yanhenrique-dev/RepoDeck.git
+cd RepoDeck
 
 # 2. Ambiente
 python -m venv .venv && source .venv/bin/activate
