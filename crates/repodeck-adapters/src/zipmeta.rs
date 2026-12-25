@@ -42,7 +42,7 @@ const JUNK: &[&str] = &["design.md", "readme.md", "license.md"];
 
 static GH_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?\s"'\]\)>,;!]|$)"#,
+        r#"(?i)(?:^|[^A-Za-z0-9.-])(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/#?\s"'\]\)>,;!]|$)"#,
     )
     .unwrap()
 });
@@ -356,6 +356,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(explain_dir(&repo).0, Some(("acme".into(), "myrepo".into())));
+    }
+
+    #[test]
+    fn github_links_rejeita_subdominios_e_dominios_falsos() {
+        assert_eq!(
+            from_text("https://www.github.com/octo/hello"),
+            Some(("octo".into(), "hello".into()))
+        );
+        assert_eq!(from_text("https://api.github.com/repos/octo/hello"), None);
+        assert_eq!(from_text("https://gist.github.com/octo/abc"), None);
+        assert_eq!(from_text("https://notgithub.com/octo/hello"), None);
+        assert_eq!(from_text("https://github.com.evil.com/octo/hello"), None);
     }
 
     #[test]

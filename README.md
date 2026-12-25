@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/versão-2.0.0-4ade80?style=flat-square" alt="versão 2.0.0">
+  <img src="https://img.shields.io/badge/versão-2.1.0-4ade80?style=flat-square" alt="versão 2.1.0">
   <img src="https://img.shields.io/badge/rust-1.100+-dea584?style=flat-square&logo=rust&logoColor=white" alt="rust">
   <img src="https://img.shields.io/badge/GPUI_Kit-1.1.0-8b5cf6?style=flat-square" alt="gpui kit">
   <img src="https://img.shields.io/badge/license-MIT-8a8a91?style=flat-square" alt="MIT">
@@ -29,12 +29,12 @@
 | **ATUALIZA** | Baixa o archive pinado no commit verificado, troca a pasta (ou só o `.zip` no modo Só-ZIP) com backup `.bak` |
 | **REVERTE** | Volta para o backup em um clique |
 
-Tudo roda localmente em `127.0.0.1`, sem banco de dados. A v2.0.0 usa
+Tudo roda localmente em `127.0.0.1`, sem banco de dados. A v2.1.0 (RepoDeck) usa
 desktop nativo **Rust + GPUI Kit 1.1.0** e servidor **Axum** mantendo o contrato
 HTTP v1; o frontend web/Python da v1.0.1 permanece como legado compatível
-(`v1.x`) para rollback.
+(`release/v1.x`) para rollback. A tag histórica `v2.0.0` ainda usa o nome antigo GithubRepo-sync e crates `ghs-*`; o rename RepoDeck entra na `2.1.0`.
 
-## v2.0.0 — instalação (Rust)
+## v2.1.0 — instalação (Rust)
 
 Requisitos: Rust estável >= 1.100. No Linux (Ubuntu 24.04): `gcc g++ clang
 libfontconfig-dev libwayland-dev libwebkit2gtk-4.1-dev libxkbcommon-x11-dev
@@ -54,10 +54,10 @@ Pacotes prontos: `packaging/linux/package.sh` (tar.gz/deb),
 `SHA256SUMS.txt` pelo workflow `.github/workflows/release.yml`. Guia de
 migração e rollback: [docs/MIGRATION-v2.md](docs/MIGRATION-v2.md).
 
-## v1 legado (Python/FastAPI) — disponível em `v1.x`
+## v1 legado (Python/FastAPI) — disponível em `release/v1.x`
 
 > A instalação Python abaixo continua funcional e 100% compatível com o estado
-> em disco da v2, mas o frontend oficial a partir da 2.0.0 é o app nativo.
+> em disco da v2, mas o frontend oficial a partir da 2.0.0/2.1.0 é o app nativo.
 
 ### Começo rápido (v1)
 
@@ -105,8 +105,8 @@ Abra **http://127.0.0.1:8000**, cole a pasta dos repos — a detecção é autom
 | `REPODECK_LOG_FILE` | vazio | Opcional: grava o log também em arquivo |
 
 > Compatibilidade: o RepoDeck aceita `GHREPOSYNC_*`, `ALLDOWN_*` e `REPOREFRESH_PORT`
-> como fallback legado; a v1 Python congelada em `v1.x` continua usando o prefixo
-> antigo `GHREPOSYNC_*`. O diretório de estado `.ghreposync/` é preservado para
+> como fallback legado; a v1 Python congelada em `release/v1.x` aceita `REPODECK_*`
+> e mantém `GHREPOSYNC_*`/`ALLDOWN_*` como fallback. O diretório de estado `.ghreposync/` é preservado para
 > compatibilidade bidirecional com a v1/v2.0.0.
 
 ## Atalhos da interface

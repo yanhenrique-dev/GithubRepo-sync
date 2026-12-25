@@ -35,6 +35,5 @@ O desktop entry usa `Exec=repodeck` e `Icon=repodeck`; a bandeja SNI
 
 ## Pendências de empacotamento
 
-- macOS: `.app`/DMG (M7 restante).
-- Windows: Inno Setup/ZIP portátil (M7 restante).
-- Assinatura/notarização e publicação automatizada no release (M8).
+- Assinatura/notarização de macOS e Windows (credenciais externas).
+- Validação de instalação em VM limpa nos três SOs.

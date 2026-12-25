@@ -45,7 +45,17 @@ impl FsSettings {
             let Some((name, value)) = trimmed.split_once('=') else {
                 continue;
             };
-            out.push((name.trim().to_string(), value.trim().to_string()));
+            let name = name.trim().strip_prefix("export ").unwrap_or(name.trim());
+            let value = value.trim();
+            let unquoted = if value.len() >= 2
+                && ((value.starts_with('"') && value.ends_with('"'))
+                    || (value.starts_with('\'') && value.ends_with('\'')))
+            {
+                &value[1..value.len() - 1]
+            } else {
+                value
+            };
+            out.push((name.trim().to_string(), unquoted.to_string()));
         }
         out
     }
@@ -261,7 +271,6 @@ impl SettingsStore for FsSettings {
                     .into(),
             ));
         }
-        self.port()?;
         let token = self.github_token();
         if token.chars().any(char::is_whitespace) {
             return Err(DomainError::Internal(
@@ -284,6 +293,19 @@ mod tests {
 
     fn settings_in(dir: &Path) -> FsSettings {
         FsSettings::new(dir.join(".env"))
+    }
+
+    #[test]
+    fn env_com_aspas_e_malformado() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(".env"),
+            "GITHUB_TOKEN=\"ghp_abc123\"\nexport REPODECK_PORT='8126'\n",
+        )
+        .unwrap();
+        let settings = settings_in(dir.path());
+        assert_eq!(settings.github_token(), "ghp_abc123");
+        assert_eq!(settings.port().unwrap(), 8126);
     }
 
     #[test]

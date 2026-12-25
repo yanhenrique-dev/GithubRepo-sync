@@ -40,7 +40,7 @@ use repodeck_application::{AppService, LogBus, ProgressBus};
 use repodeck_desktop::model::{
     Filter, StatusKind, TokenTone, artifact_label, compute_counts, format_last_check, format_size,
     latest_check, looks_like_path, pending_update_names, review_rows, short_sha, shortcut_allowed,
-    should_poll_log, status_detail, status_kind, suggestion_query, token_badge, visible_rows,
+    status_detail, status_kind, suggestion_query, token_badge, visible_rows,
 };
 use repodeck_desktop::prefs::{UiPrefs, load_prefs, save_prefs};
 use repodeck_desktop::tr;
@@ -48,10 +48,17 @@ use repodeck_desktop::window::{BRAND_MARK_SVG, desktop_window_options};
 use repodeck_domain::models::{
     CheckedItem, ProgressResponse, ScannedItem, Suggestion, TokenStatus,
 };
-use repodeck_platform::single_instance::SingleInstance;
+use repodeck_platform::single_instance::{AcquireError, SingleInstance};
 use repodeck_platform::tray::{TrayAction, run_tray};
 
 gpui_kit::actions!(ghs, [ScanShortcut, CheckShortcut]);
+
+fn checked_map(items: Vec<CheckedItem>) -> HashMap<String, CheckedItem> {
+    items
+        .into_iter()
+        .map(|item| (item.item.name.clone(), item))
+        .collect()
+}
 
 /// Paleta v1 (docs/STYLEGUIDE.md) aplicada sobre o tema do GPUI Kit.
 #[derive(Clone, Copy)]
@@ -557,7 +564,7 @@ fn setting_row(
         )
         .child(h_flex().flex_none().items_center().gap_2().child(control))
 }
-struct GithubRepoSyncApp {
+struct RepoDeckApp {
     service: Arc<AppService>,
     runtime: Arc<tokio::runtime::Runtime>,
     focus_handle: FocusHandle,
@@ -601,7 +608,7 @@ struct GithubRepoSyncApp {
     map_task: Option<Task<()>>,
 }
 
-impl GithubRepoSyncApp {
+impl RepoDeckApp {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings: Arc<dyn SettingsStore> =
             Arc::new(FsSettings::new(FsSettings::default_path()));
@@ -719,6 +726,10 @@ impl GithubRepoSyncApp {
             &app.path_input,
             window,
             |this, _input, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.run_scan(window, cx);
+                    return;
+                }
                 if !matches!(event, InputEvent::Change) {
                     return;
                 }
@@ -842,6 +853,9 @@ impl GithubRepoSyncApp {
                 cx.notify();
             });
         }));
+        if app.auto_scan && looks_like_path(&app.base_path) {
+            app.run_scan(window, cx);
+        }
         app
     }
 
@@ -869,7 +883,9 @@ impl GithubRepoSyncApp {
             base_path: self.base_path.clone(),
             filter: self.filter.as_str().to_string(),
         };
-        let _ = save_prefs(&prefs);
+        if let Err(err) = save_prefs(&prefs) {
+            eprintln!("RepoDeck: falha ao salvar preferências: {err}");
+        }
     }
 
     fn refresh_log(&mut self, cx: &mut Context<Self>) {
@@ -900,7 +916,7 @@ impl GithubRepoSyncApp {
                     .await;
                 let keep = this
                     .update(cx, |this, cx| {
-                        if !should_poll_log(this.view == AppView::Activity) {
+                        if this.view != AppView::Activity {
                             return false;
                         }
                         if let Ok(lines) = result {
@@ -1032,6 +1048,9 @@ impl GithubRepoSyncApp {
     }
 
     fn refresh_token_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy_guard(window, cx) {
+            return;
+        }
         let service = self.service.clone();
         let runtime = self.runtime.clone();
         self.token_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -1058,6 +1077,14 @@ impl GithubRepoSyncApp {
         self.path_scan_task = None;
         let handle = self.path_input.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
+        cx.notify();
+    }
+
+    fn close_map(&mut self, cx: &mut Context<Self>) {
+        self.map_target = None;
+        self.map_suggestions.clear();
+        self.map_task = None;
+        self.map_busy = false;
         cx.notify();
     }
 
@@ -1092,42 +1119,67 @@ impl GithubRepoSyncApp {
                     let mut succeeded = 0usize;
                     let mut failed = 0usize;
                     let mut last_error = String::new();
+                    let mut succeeded_names = Vec::new();
                     for name in &names {
                         match service.update_artifact(&path, name).await {
-                            Ok(_) => succeeded += 1,
+                            Ok(_) => {
+                                succeeded += 1;
+                                succeeded_names.push(name.clone());
+                            }
                             Err(err) => {
                                 failed += 1;
                                 last_error = err.to_string();
                             }
                         }
                     }
-                    let check = service.check(&path).await.ok();
-                    (succeeded, failed, last_error, check)
+                    let check = service.check(&path).await;
+                    let scan = service.scan(&path).await;
+                    (succeeded, failed, last_error, succeeded_names, check, scan)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
-                    Ok((succeeded, failed, last_error, check)) => {
-                        if let Some(check) = check {
-                            let checked = check
-                                .items
-                                .into_iter()
-                                .map(|item| (item.item.name.clone(), item))
-                                .collect();
-                            let rows = this.rows.clone();
-                            this.apply_rows(rows, checked, cx);
-                        }
+                    Ok((succeeded, failed, last_error, succeeded_names, check, scan)) => {
+                        let rows = match scan {
+                            Ok(scan) => scan.items,
+                            Err(_) => this.rows.clone(),
+                        };
+                        let (checked, check_error) = match check {
+                            Ok(response) => (checked_map(response.items), None),
+                            Err(err) => {
+                                let mut checked = this.checked.clone();
+                                for name in &succeeded_names {
+                                    checked.remove(name);
+                                }
+                                (checked, Some(err.to_string()))
+                            }
+                        };
+                        this.apply_rows(rows, checked, cx);
                         if failed == 0 {
-                            this.status = format!("{succeeded} {}.", tr("app.status.batch_done"));
-                            this.status_tone = NoticeTone::Success;
-                            window.push_notification(
-                                (
-                                    NotificationType::Success,
-                                    format!("{succeeded} {}.", tr("app.status.batch_done")),
-                                ),
-                                cx,
-                            );
+                            if let Some(err) = check_error {
+                                this.show(
+                                    window,
+                                    cx,
+                                    NotificationType::Warning,
+                                    format!(
+                                        "{succeeded} {}: {}: {err}",
+                                        tr("app.status.batch_done"),
+                                        tr("app.status.check_failed")
+                                    ),
+                                );
+                            } else {
+                                this.status =
+                                    format!("{succeeded} {}.", tr("app.status.batch_done"));
+                                this.status_tone = NoticeTone::Success;
+                                window.push_notification(
+                                    (
+                                        NotificationType::Success,
+                                        format!("{succeeded} {}.", tr("app.status.batch_done")),
+                                    ),
+                                    cx,
+                                );
+                            }
                         } else {
                             this.status = format!(
                                 "{succeeded} {}, {failed} {}{}",
@@ -1197,9 +1249,15 @@ impl GithubRepoSyncApp {
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
                 .spawn(async move {
-                    let scan = service.scan(&path_clone).await?;
+                    let mut scan = service.scan(&path_clone).await?;
                     let check = if auto && !scan.items.is_empty() {
-                        service.check(&path_clone).await.ok()
+                        let outcome = service.check(&path_clone).await;
+                        if outcome.is_ok()
+                            && let Ok(fresh) = service.scan(&path_clone).await
+                        {
+                            scan = fresh;
+                        }
+                        Some(outcome)
                     } else {
                         None
                     };
@@ -1214,29 +1272,45 @@ impl GithubRepoSyncApp {
                         this.zip_only = scan.zip_only;
                         this.backup = scan.backup;
                         this.persist_prefs();
-                        let checked = check
-                            .map(|response| {
-                                response
-                                    .items
-                                    .into_iter()
-                                    .map(|item| (item.item.name.clone(), item))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
+                        let (checked, check_error) = match check {
+                            Some(Ok(response)) => (checked_map(response.items), None),
+                            Some(Err(err)) => (HashMap::new(), Some(err.to_string())),
+                            None => (HashMap::new(), None),
+                        };
                         let count = scan.items.len();
                         this.apply_rows(scan.items, checked, cx);
-                        this.status =
-                            format!("{count} {} {}", tr("app.status.items_suffix"), scan.path);
-                        this.status_tone = NoticeTone::Success;
-                        window.push_notification(
-                            (
-                                NotificationType::Success,
-                                format!("{}: {count} item(ns).", tr("app.status.scan_done")),
-                            ),
-                            cx,
-                        );
+                        if let Some(err) = check_error {
+                            this.show(
+                                window,
+                                cx,
+                                NotificationType::Warning,
+                                format!(
+                                    "{count} {} {}: {}: {err}",
+                                    tr("app.status.items_suffix"),
+                                    scan.path,
+                                    tr("app.status.check_failed")
+                                ),
+                            );
+                        } else {
+                            this.status =
+                                format!("{count} {} {}", tr("app.status.items_suffix"), scan.path);
+                            this.status_tone = NoticeTone::Success;
+                            window.push_notification(
+                                (
+                                    NotificationType::Success,
+                                    format!("{}: {count} item(ns).", tr("app.status.scan_done")),
+                                ),
+                                cx,
+                            );
+                        }
                     }
                     Ok(Err(err)) => {
+                        let fallback = this.base_path.clone();
+                        if !fallback.is_empty() {
+                            this.path_input.update(cx, |state, cx| {
+                                state.set_value(fallback, window, cx);
+                            });
+                        }
                         let message = err.to_string();
                         this.status = message.clone();
                         this.status_tone = NoticeTone::Danger;
@@ -1244,6 +1318,7 @@ impl GithubRepoSyncApp {
                     }
                     Err(_) => {
                         this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
                     }
                 }
                 cx.notify();
@@ -1275,7 +1350,7 @@ impl GithubRepoSyncApp {
             let result = runtime
                 .spawn(async move {
                     let response = service.check(&path).await?;
-                    let scan = service.scan(&path).await.ok();
+                    let scan = service.scan(&path).await;
                     Ok::<_, repodeck_domain::DomainError>((response, scan))
                 })
                 .await;
@@ -1285,36 +1360,55 @@ impl GithubRepoSyncApp {
                     Ok(Ok((response, scan))) => {
                         let count = response.items.len();
                         let errors = response.items.iter().filter(|i| i.error.is_some()).count();
-                        let checked = response
-                            .items
-                            .into_iter()
-                            .map(|item| (item.item.name.clone(), item))
-                            .collect();
-                        let rows = scan.map(|s| s.items).unwrap_or_else(|| this.rows.clone());
+                        let checked = checked_map(response.items);
+                        let rows = match scan {
+                            Ok(scan) => {
+                                if this.base_path != scan.path {
+                                    this.base_path = scan.path;
+                                    this.zip_only = scan.zip_only;
+                                    this.backup = scan.backup;
+                                    this.persist_prefs();
+                                }
+                                scan.items
+                            }
+                            Err(_) => this.rows.clone(),
+                        };
                         this.apply_rows(rows, checked, cx);
                         this.status = format!(
                             "{}: {count} repo(s), {errors} erro(s).",
                             tr("app.status.check_done")
                         );
-                        this.status_tone = if errors > 0 {
-                            NoticeTone::Warning
+                        if errors > 0 {
+                            this.status_tone = NoticeTone::Warning;
+                            window.push_notification(
+                                (
+                                    NotificationType::Warning,
+                                    format!(
+                                        "{}: {count} repo(s), {errors} erro(s).",
+                                        tr("app.status.check_done")
+                                    ),
+                                ),
+                                cx,
+                            );
                         } else {
-                            NoticeTone::Success
-                        };
-                        window.push_notification(
-                            (
-                                NotificationType::Success,
-                                format!("{}: {count} repo(s).", tr("app.status.check_done")),
-                            ),
-                            cx,
-                        );
+                            this.status_tone = NoticeTone::Success;
+                            window.push_notification(
+                                (
+                                    NotificationType::Success,
+                                    format!("{}: {count} repo(s).", tr("app.status.check_done")),
+                                ),
+                                cx,
+                            );
+                        }
                     }
                     Ok(Err(err)) => {
                         this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
                         this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
                     }
                 }
                 cx.notify();
@@ -1329,6 +1423,7 @@ impl GithubRepoSyncApp {
         let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("{} {name}…", tr("app.status.updating"));
+        self.status_tone = NoticeTone::Info;
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -1337,39 +1432,64 @@ impl GithubRepoSyncApp {
             let result = runtime
                 .spawn(async move {
                     let updated = service.update_artifact(&path, &name_async).await?;
-                    let check = service.check(&path).await.ok();
-                    Ok::<_, repodeck_domain::DomainError>((updated, check))
+                    let check = service.check(&path).await;
+                    let scan = service.scan(&path).await;
+                    Ok::<_, repodeck_domain::DomainError>((updated, check, scan))
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
                 match result {
-                    Ok(Ok((updated, check))) => {
-                        if let Some(check) = check {
-                            let checked = check
-                                .items
-                                .into_iter()
-                                .map(|item| (item.item.name.clone(), item))
-                                .collect();
-                            let rows = this.rows.clone();
-                            this.apply_rows(rows, checked, cx);
-                        }
+                    Ok(Ok((updated, check, scan))) => {
+                        let rows = match scan {
+                            Ok(scan) => scan.items,
+                            Err(_) => {
+                                let mut rows = this.rows.clone();
+                                if let Some(row) = rows.iter_mut().find(|row| row.name == name) {
+                                    row.local_sha = Some(updated.remote_sha.clone());
+                                    row.can_rollback = row.can_rollback || updated.backup.is_some();
+                                }
+                                rows
+                            }
+                        };
+                        let (checked, check_error) = match check {
+                            Ok(response) => (checked_map(response.items), None),
+                            Err(err) => {
+                                let mut checked = this.checked.clone();
+                                checked.remove(&name);
+                                (checked, Some(err.to_string()))
+                            }
+                        };
+                        this.apply_rows(rows, checked, cx);
                         let short = short_sha(Some(&updated.remote_sha));
-                        this.status = format!("{name} {} {short}.", tr("app.status.update_done"));
-                        window.push_notification(
-                            (
-                                NotificationType::Success,
-                                format!("{name} {}.", tr("app.status.update_done")),
-                            ),
-                            cx,
-                        );
+                        let message = format!("{name} {} {short}.", tr("app.status.update_done"));
+                        if let Some(err) = check_error {
+                            this.show(
+                                window,
+                                cx,
+                                NotificationType::Warning,
+                                format!("{message} {}: {err}", tr("app.status.check_failed")),
+                            );
+                        } else {
+                            this.status = message;
+                            this.status_tone = NoticeTone::Success;
+                            window.push_notification(
+                                (
+                                    NotificationType::Success,
+                                    format!("{name} {}.", tr("app.status.update_done")),
+                                ),
+                                cx,
+                            );
+                        }
                     }
                     Ok(Err(err)) => {
                         this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
                         this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
                     }
                 }
                 cx.notify();
@@ -1384,6 +1504,7 @@ impl GithubRepoSyncApp {
         let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("{} {name}…", tr("app.status.rolling_back"));
+        self.status_tone = NoticeTone::Info;
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -1392,7 +1513,7 @@ impl GithubRepoSyncApp {
             let result = runtime
                 .spawn(async move {
                     let rolled = service.rollback(&path, &name_async).await?;
-                    let scan = service.scan(&path).await.ok();
+                    let scan = service.scan(&path).await;
                     Ok::<_, repodeck_domain::DomainError>((rolled, scan))
                 })
                 .await;
@@ -1400,12 +1521,14 @@ impl GithubRepoSyncApp {
                 this.busy = false;
                 match result {
                     Ok(Ok((_rolled, scan))) => {
-                        if let Some(scan) = scan {
-                            let rows = scan.items;
-                            let checked = this.checked.clone();
-                            this.apply_rows(rows, checked, cx);
-                        }
+                        let rows = scan
+                            .map(|scan| scan.items)
+                            .unwrap_or_else(|_| this.rows.clone());
+                        let mut checked = this.checked.clone();
+                        checked.remove(&name);
+                        this.apply_rows(rows, checked, cx);
                         this.status = format!("{name} {}.", tr("app.status.rollback_done"));
+                        this.status_tone = NoticeTone::Success;
                         window.push_notification(
                             (
                                 NotificationType::Success,
@@ -1416,10 +1539,12 @@ impl GithubRepoSyncApp {
                     }
                     Ok(Err(err)) => {
                         this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
                         this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
                     }
                 }
                 cx.notify();
@@ -1433,6 +1558,8 @@ impl GithubRepoSyncApp {
         };
         self.map_target = Some(name.clone());
         self.map_suggestions.clear();
+        self.map_task = None;
+        self.map_busy = false;
         let url = item.github_url.clone().unwrap_or_default();
         let branch = if item.branch_explicit {
             item.branch.clone()
@@ -1455,21 +1582,48 @@ impl GithubRepoSyncApp {
         };
         let query = suggestion_query(&item);
         if query.chars().count() < 2 {
+            self.map_task = None;
+            self.map_busy = false;
             self.map_suggestions.clear();
+            cx.notify();
             return;
         }
         self.map_busy = true;
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
+        let target = name.to_string();
         self.map_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
                 .spawn(async move { service.suggest(&query).await })
                 .await;
-            let _ = this.update_in(cx, |this, _window, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.map_target.as_deref() != Some(target.as_str()) {
+                    return;
+                }
                 this.map_busy = false;
-                if let Ok(Ok(response)) = result {
-                    this.map_suggestions = response.items;
+                match result {
+                    Ok(Ok(response)) if !response.items.is_empty() => {
+                        this.map_suggestions = response.items;
+                    }
+                    Ok(Ok(_)) => {
+                        this.map_suggestions.clear();
+                        this.show(
+                            window,
+                            cx,
+                            NotificationType::Info,
+                            tr("app.status.no_suggestions"),
+                        );
+                    }
+                    Ok(Err(err)) => {
+                        this.map_suggestions.clear();
+                        this.show(window, cx, NotificationType::Warning, err.to_string());
+                    }
+                    Err(_) => {
+                        this.map_suggestions.clear();
+                        this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
+                    }
                 }
                 cx.notify();
             });
@@ -1499,13 +1653,10 @@ impl GithubRepoSyncApp {
                 Some(trimmed.to_string())
             }
         };
-        let path = if self.base_path.is_empty() {
-            self.path_value(cx)
-        } else {
-            self.base_path.clone()
-        };
+        let path = self.effective_path(cx);
         self.busy = true;
         self.status = format!("{} {name}…", tr("app.status.saving_map"));
+        self.status_tone = NoticeTone::Info;
         cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
@@ -1516,9 +1667,15 @@ impl GithubRepoSyncApp {
                     service
                         .map(&path, &name_async, &url, branch.as_deref())
                         .await?;
-                    let scan = service.scan(&path).await?;
+                    let mut scan = service.scan(&path).await?;
                     let check = if !scan.items.is_empty() {
-                        service.check(&path).await.ok()
+                        let outcome = service.check(&path).await;
+                        if outcome.is_ok()
+                            && let Ok(fresh) = service.scan(&path).await
+                        {
+                            scan = fresh;
+                        }
+                        Some(outcome)
                     } else {
                         None
                     };
@@ -1529,33 +1686,41 @@ impl GithubRepoSyncApp {
                 this.busy = false;
                 match result {
                     Ok(Ok((scan, check))) => {
-                        let checked = check
-                            .map(|response| {
-                                response
-                                    .items
-                                    .into_iter()
-                                    .map(|item| (item.item.name.clone(), item))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        this.map_target = None;
-                        this.map_suggestions.clear();
+                        let (checked, check_error) = match check {
+                            Some(Ok(response)) => (checked_map(response.items), None),
+                            Some(Err(err)) => (HashMap::new(), Some(err.to_string())),
+                            None => (HashMap::new(), None),
+                        };
+                        this.close_map(cx);
                         this.apply_rows(scan.items, checked, cx);
-                        this.status = format!("{name}: {}", tr("app.status.map_saved"));
-                        window.push_notification(
-                            (
-                                NotificationType::Success,
-                                format!("{name} {}.", tr("app.status.map_saved")),
-                            ),
-                            cx,
-                        );
+                        let message = format!("{name}: {}", tr("app.status.map_saved"));
+                        if let Some(err) = check_error {
+                            this.show(
+                                window,
+                                cx,
+                                NotificationType::Warning,
+                                format!("{message} {}: {err}", tr("app.status.check_failed")),
+                            );
+                        } else {
+                            this.status = message;
+                            this.status_tone = NoticeTone::Success;
+                            window.push_notification(
+                                (
+                                    NotificationType::Success,
+                                    format!("{name} {}.", tr("app.status.map_saved")),
+                                ),
+                                cx,
+                            );
+                        }
                     }
                     Ok(Err(err)) => {
                         this.status = err.to_string();
+                        this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
                     Err(_) => {
                         this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
                     }
                 }
                 cx.notify();
@@ -1563,50 +1728,73 @@ impl GithubRepoSyncApp {
         }));
     }
 
-    fn apply_flag(&mut self, cx: &mut Context<Self>, key: &'static str, value: bool) {
+    fn apply_flag(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        key: &'static str,
+        value: bool,
+    ) {
         if self.busy {
+            self.show(window, cx, NotificationType::Warning, tr("app.status.busy"));
             return;
         }
         let path = self.effective_path(cx);
         if path.trim().is_empty() {
+            self.show(
+                window,
+                cx,
+                NotificationType::Warning,
+                tr("app.status.path_required"),
+            );
             return;
         }
+        self.busy = true;
+        cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
-        self.flag_task = Some(cx.spawn(async move |this, cx| {
+        self.flag_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = runtime
                 .spawn(async move {
-                    let outcome = match key {
-                        "zip_only" => service.set_mode(&path, value),
-                        "backup" => service.set_backup(&path, value),
-                        _ => Ok(repodeck_domain::models::FlagResponse {
-                            ok: true,
-                            zip_only: None,
-                            backup: None,
-                        }),
+                    let outcome = if key == "zip_only" {
+                        service.set_mode(&path, value)
+                    } else {
+                        service.set_backup(&path, value)
                     };
                     let scan = if outcome.is_ok() {
                         service.scan(&path).await.ok()
                     } else {
                         None
                     };
-                    (outcome.map(|_| ()), scan)
+                    (outcome, scan)
                 })
                 .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
                 match result {
-                    Ok((Ok(()), scan)) => {
+                    Ok((Ok(flag), scan)) => {
                         if let Some(scan) = scan {
                             this.zip_only = scan.zip_only;
                             this.backup = scan.backup;
                             let checked = this.checked.clone();
                             this.apply_rows(scan.items, checked, cx);
+                        } else {
+                            if let Some(value) = flag.zip_only {
+                                this.zip_only = value;
+                            }
+                            if let Some(value) = flag.backup {
+                                this.backup = value;
+                            }
                         }
-                        this.status_tone = NoticeTone::Success;
+                        this.show(
+                            window,
+                            cx,
+                            NotificationType::Success,
+                            tr("app.status.settings_saved"),
+                        );
                     }
                     Ok((Err(err), _)) => {
-                        this.status = err.to_string();
-                        this.status_tone = NoticeTone::Danger;
+                        this.show(window, cx, NotificationType::Error, err.to_string());
                     }
                     Err(_) => {
                         this.status = tr("app.status.cancelled").to_string();
@@ -1632,6 +1820,10 @@ impl GithubRepoSyncApp {
             );
             return;
         }
+        self.busy = true;
+        self.status = tr("app.status.working").to_string();
+        self.status_tone = NoticeTone::Info;
+        cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
         self.token_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -1643,6 +1835,7 @@ impl GithubRepoSyncApp {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
                 match result {
                     Ok(Ok((_, status))) => {
                         this.token_status = status;
@@ -1661,7 +1854,10 @@ impl GithubRepoSyncApp {
                         this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
-                    Err(_) => {}
+                    Err(_) => {
+                        this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
+                    }
                 }
                 cx.notify();
             });
@@ -1672,6 +1868,10 @@ impl GithubRepoSyncApp {
         if self.busy_guard(window, cx) {
             return;
         }
+        self.busy = true;
+        self.status = tr("app.status.working").to_string();
+        self.status_tone = NoticeTone::Info;
+        cx.notify();
         let service = self.service.clone();
         let runtime = self.runtime.clone();
         self.token_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -1682,6 +1882,7 @@ impl GithubRepoSyncApp {
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
                 match result {
                     Ok(Ok(status)) => {
                         this.token_status = status;
@@ -1697,7 +1898,10 @@ impl GithubRepoSyncApp {
                         this.status_tone = NoticeTone::Danger;
                         window.push_notification((NotificationType::Error, err.to_string()), cx);
                     }
-                    Err(_) => {}
+                    Err(_) => {
+                        this.status = tr("app.status.cancelled").to_string();
+                        this.status_tone = NoticeTone::Neutral;
+                    }
                 }
                 cx.notify();
             });
@@ -2120,11 +2324,7 @@ impl GithubRepoSyncApp {
                             .label(tr("app.actions.cancel"))
                             .accessibility_id("map-cancel")
                             .accessibility_label(tr("app.actions.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.map_target = None;
-                                this.map_suggestions.clear();
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.close_map(cx))),
                     ),
             )
             .when(!self.map_suggestions.is_empty(), |el| {
@@ -2250,9 +2450,7 @@ impl GithubRepoSyncApp {
                 ))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.map_target.as_deref() == Some(name_map.as_str()) {
-                        this.map_target = None;
-                        this.map_suggestions.clear();
-                        cx.notify();
+                        this.close_map(cx);
                     } else {
                         this.open_map(name_map.clone(), window, cx);
                     }
@@ -2337,7 +2535,7 @@ impl GithubRepoSyncApp {
     fn render_library(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::new(self.dark);
         let counts = compute_counts(&self.rows, &self.checked);
-        let review = review_rows(&self.rows, &self.checked);
+        let review = review_rows(&self.rows, &self.checked, &self.search);
         let review_elements: Vec<AnyElement> = review
             .iter()
             .map(|item| {
@@ -2458,6 +2656,12 @@ impl GithubRepoSyncApp {
             );
 
         let (status_fg, status_bg) = p.tone_colors(self.status_tone);
+        let status_icon = match self.status_tone {
+            NoticeTone::Success => IconName::CircleCheck,
+            NoticeTone::Warning => IconName::TriangleAlert,
+            NoticeTone::Danger => IconName::CircleX,
+            NoticeTone::Neutral | NoticeTone::Info => IconName::Info,
+        };
         let status_line = h_flex()
             .min_h(px(34.))
             .px_3()
@@ -2466,11 +2670,7 @@ impl GithubRepoSyncApp {
             .bg(status_bg)
             .gap_2()
             .items_center()
-            .child(
-                Icon::new(IconName::CircleCheck)
-                    .small()
-                    .text_color(status_fg),
-            )
+            .child(Icon::new(status_icon).small().text_color(status_fg))
             .child(
                 Label::new(self.status.clone())
                     .text_size(px(12.))
@@ -3051,11 +3251,9 @@ impl GithubRepoSyncApp {
                                             .checked(self.zip_only)
                                             .accessibility_id("sw-mode")
                                             .accessibility_label(tr("app.settings.mode_title"))
-                                            .on_change(cx.listener(|this, checked, _, cx| {
-                                                this.zip_only = *checked;
+                                            .on_change(cx.listener(|this, checked, window, cx| {
                                                 let value = *checked;
-                                                this.apply_flag(cx, "zip_only", value);
-                                                cx.notify();
+                                                this.apply_flag(window, cx, "zip_only", value);
                                             })),
                                     )
                                     .child(mode_tag),
@@ -3073,11 +3271,9 @@ impl GithubRepoSyncApp {
                                             .checked(self.backup)
                                             .accessibility_id("sw-backup")
                                             .accessibility_label(tr("app.settings.backup_title"))
-                                            .on_change(cx.listener(|this, checked, _, cx| {
-                                                this.backup = *checked;
+                                            .on_change(cx.listener(|this, checked, window, cx| {
                                                 let value = *checked;
-                                                this.apply_flag(cx, "backup", value);
-                                                cx.notify();
+                                                this.apply_flag(window, cx, "backup", value);
                                             })),
                                     )
                                     .child(backup_tag),
@@ -3191,7 +3387,7 @@ impl GithubRepoSyncApp {
     }
 }
 
-impl Render for GithubRepoSyncApp {
+impl Render for RepoDeckApp {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::new(self.dark);
         let content = match self.view {
@@ -3222,8 +3418,12 @@ impl Render for GithubRepoSyncApp {
 fn main() {
     let _instance = match SingleInstance::acquire_default() {
         Ok(guard) => guard,
-        Err(_) => {
+        Err(AcquireError::AlreadyRunning) => {
             eprintln!("RepoDeck: já está em execução.");
+            return;
+        }
+        Err(AcquireError::Io(err)) => {
+            eprintln!("RepoDeck: falha ao adquirir lock de instância única: {err}");
             return;
         }
     };
@@ -3245,7 +3445,7 @@ fn main() {
         Palette::new(prefs.dark).apply(cx);
         let options = desktop_window_options();
         open_window(options, cx, |window, cx| {
-            cx.new(|cx| GithubRepoSyncApp::new(window, cx))
+            cx.new(|cx| RepoDeckApp::new(window, cx))
         })
         .detach_and_log_err(cx);
     });

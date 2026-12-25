@@ -70,6 +70,13 @@ impl IntoResponse for ApiError {
     }
 }
 
+fn parse_json<T>(
+    body: Result<Json<T>, axum::extract::rejection::JsonRejection>,
+) -> Result<T, ApiError> {
+    body.map(|Json(value)| value)
+        .map_err(|rejection| ApiError(DomainError::BadRequest(rejection.body_text())))
+}
+
 fn with_security_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(
@@ -262,11 +269,8 @@ async fn local_only(State(state): State<Arc<ServerState>>, req: Request, next: N
         .get("sec-fetch-site")
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.eq_ignore_ascii_case("cross-site"));
-    if method != Method::GET
-        && method != Method::HEAD
-        && method != Method::OPTIONS
-        && (cross_site || !same_origin(req.headers()))
-    {
+    let write_method = method != Method::GET && method != Method::HEAD && method != Method::OPTIONS;
+    if cross_site || (write_method && !same_origin(req.headers())) {
         return with_security_headers(
             (
                 StatusCode::FORBIDDEN,
@@ -382,8 +386,9 @@ async fn api_auth_status(
 async fn api_remote_login(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
-    Json(body): Json<AuthBody>,
+    body: Result<Json<AuthBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiError> {
+    let body = parse_json(body)?;
     if !state.settings.allow_remote()? {
         return Err(ApiError(DomainError::BadRequest(
             "Modo remoto desligado: login não é necessário.".into(),
@@ -427,8 +432,9 @@ async fn api_check(
 
 async fn api_map(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<MapBody>,
+    body: Result<Json<MapBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    let body = parse_json(body)?;
     check_len(&body.path, 1, 4096, "path")?;
     check_len(&body.name, 1, 255, "name")?;
     check_len(&body.url, 1, 2048, "url")?;
@@ -445,24 +451,27 @@ async fn api_map(
 
 async fn api_mode(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<ModeBody>,
+    body: Result<Json<ModeBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<FlagResponse>, ApiError> {
+    let body = parse_json(body)?;
     check_len(&body.path, 1, 4096, "path")?;
     Ok(Json(state.service.set_mode(&body.path, body.zip_only)?))
 }
 
 async fn api_backup(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<BackupBody>,
+    body: Result<Json<BackupBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<FlagResponse>, ApiError> {
+    let body = parse_json(body)?;
     check_len(&body.path, 1, 4096, "path")?;
     Ok(Json(state.service.set_backup(&body.path, body.backup)?))
 }
 
 async fn api_update(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<UpdateBody>,
+    body: Result<Json<UpdateBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<UpdateResponse>, ApiError> {
+    let body = parse_json(body)?;
     check_len(&body.path, 1, 4096, "path")?;
     check_len(&body.name, 1, 255, "name")?;
     Ok(Json(
@@ -475,8 +484,9 @@ async fn api_update(
 
 async fn api_rollback(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<UpdateBody>,
+    body: Result<Json<UpdateBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<RollbackResponse>, ApiError> {
+    let body = parse_json(body)?;
     check_len(&body.path, 1, 4096, "path")?;
     check_len(&body.name, 1, 255, "name")?;
     Ok(Json(state.service.rollback(&body.path, &body.name).await?))
@@ -495,8 +505,9 @@ async fn api_token_get(State(state): State<Arc<ServerState>>) -> Json<TokenStatu
 
 async fn api_token_set(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<TokenBody>,
+    body: Result<Json<TokenBody>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Json<OkResponse>, ApiError> {
+    let body = parse_json(body)?;
     check_len(&body.token, 1, 255, "token")?;
     Ok(Json(state.service.set_token(&body.token).await?))
 }
@@ -874,6 +885,35 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(json_body(&body)["detail"], "Host não permitido.");
+    }
+
+    #[tokio::test]
+    async fn csrf_bloqueia_get_cross_site_e_json_invalido_tem_detail() {
+        let app = test_app("", FakeGitHub::new("abc"));
+        let (status, _, body) = call(
+            &app,
+            Method::GET,
+            "/api/health",
+            None,
+            &[("sec-fetch-site", "cross-site")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(json_body(&body)["detail"], "Origem não permitida.");
+
+        let request = HttpRequest::builder()
+            .method(Method::POST)
+            .uri("/api/map")
+            .header("host", "127.0.0.1:8000")
+            .header("content-type", "application/json")
+            .body(Body::from("{"))
+            .unwrap();
+        let response = app.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(json_body(&bytes)["detail"].is_string());
     }
 
     #[tokio::test]

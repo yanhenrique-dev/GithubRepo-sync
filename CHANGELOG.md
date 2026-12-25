@@ -3,10 +3,15 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/);
 versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Não lançado]
+## [2.1.0] — 2026-12-25
 
 ### Mudado
-- **Renomeado para RepoDeck** (antes GithubRepo-sync): crates `repodeck-*`, binários `repodeck` e `repodeck-server`, pacotes Linux/macOS/Windows, app_id, título da janela, bandeja SNI, preferências XDG (`repodeck/ui.json`, com fallback `githubreposync/ui.json`) e variáveis canônicas `REPODECK_*` (com fallback legado `GHREPOSYNC_*`/`ALLDOWN_*`). O diretório de estado `.ghreposync/` e o código Python/JS da v1 permanecem preservados para compatibilidade e rollback.
+- **Renomeado para RepoDeck** (antes GithubRepo-sync), versão `2.1.0`: a tag histórica `v2.0.0` permanece com os nomes antigos (`ghs-*`/`githubreposync`) e esta versão usa crates `repodeck-*`, binários `repodeck` e `repodeck-server`, pacotes Linux/macOS/Windows, app_id, título da janela, bandeja SNI, preferências XDG (`repodeck/ui.json`, com fallback `githubreposync/ui.json`) e variáveis canônicas `REPODECK_*` (com fallback legado `GHREPOSYNC_*`/`ALLDOWN_*`). O diretório de estado `.ghreposync/` e o código Python/JS da v1 permanecem preservados para compatibilidade e rollback.
+
+### Corrigido
+- **Backend/segurança:** nomes reservados como `.ghreposync` são rejeitados; `confine` rejeita symlink antes de canonicalizar; recuperação de journal preserva o swap se a restauração falhar; rollback grava journal; locks de estado/artefato passaram a ser entre processos (fs2); GET cross-site é bloqueado; `.env` é carregado do caminho exato; erros de JSON retornam `{"detail": ...}`; extração de links do GitHub exige host exato; `--port` valida faixa mesmo sobrescrevendo `.env`; valores entre aspas/`export` no `.env` são aceitos.
+- **Desktop:** auto-scan ao abrir com pasta salva; switches Só-ZIP/Backup persistem só após sucesso, com busy e rollback visual; salvar/remover token usa busy e não disputa task; última checagem convertida para hora local; linhas e estado de check atualizados após update/rollback; erros de check viram aviso; busca também filtra a fila “Para revisar” e linhas de atenção não duplicam na tabela; sugestões assíncronas não vazam para outro item; Enter no caminho dispara scan; ícone do status segue o tom; lock de instância única em diretório privado com `O_NOFOLLOW` e erro de I/O distinguido de instância ativa.
+- **CI/empacotamento:** workflow de release valida tag × versão e roda testes backend + dual-run antes de publicar; actions fixadas por SHA e Inno Setup por versão; testes do desktop no CI; `.deb` declara as bibliotecas nativas reais; gate local roda ruff, pyright e `node --check`; dual-run resolve caminhos relativos e compara o contrato de `/api/health`; v1 Python aceita `REPODECK_*`, `X-RepoDeck-Token` e `repodeck_remote` mantendo os legados.
 
 ## [2.0.0] — 2026-12-24
 

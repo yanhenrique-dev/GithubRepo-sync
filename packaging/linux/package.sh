@@ -59,7 +59,7 @@ Architecture: $DEB_ARCH
 Maintainer: yanhenrique-dev <yanhenrique-dev@users.noreply.github.com>
 Description: Atualizador local de repositórios do GitHub baixados em ZIP
  Interface desktop nativa (GPUI Kit) e servidor Rust compatível com a API v1.
-Depends: libgtk-3-0, libwebkit2gtk-4.1-0, libvulkan1
+Depends: libc6, libgcc-s1, libbz2-1.0, liblzma5, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-egl1, libegl1, libvulkan1
 EOF
   dpkg-deb --build --root-owner-group "$DEB_ROOT" \
     "$OUT_DIR/repodeck_${DEB_VERSION}_${DEB_ARCH}.deb" >/dev/null

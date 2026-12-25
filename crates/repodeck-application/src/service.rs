@@ -8,9 +8,9 @@ use futures::future::join_all;
 use repodeck_domain::SERVICE_NAME;
 use repodeck_domain::errors::DomainError;
 use repodeck_domain::models::{
-    AuthStatus, CheckResponse, CheckedItem, FlagResponse, HealthResponse, LogResponse,
-    MappingEntry, OkResponse, ProgressResponse, RemoteCommit, RollbackResponse, ScanResponse,
-    ScannedItem, SuggestResponse, TokenStatus, UpdateResponse, local_sha_for, set_local_sha,
+    CheckResponse, CheckedItem, FlagResponse, HealthResponse, LogResponse, MappingEntry,
+    OkResponse, ProgressResponse, RemoteCommit, RollbackResponse, ScanResponse, ScannedItem,
+    SuggestResponse, TokenStatus, UpdateResponse, local_sha_for, set_local_sha,
 };
 use repodeck_domain::validation::{parse_github_url, validate_branch, validate_name};
 use tokio::sync::Semaphore;
@@ -148,14 +148,6 @@ impl AppService {
         static STATE_GUARD: Mutex<()> = Mutex::new(());
         let _ = base;
         STATE_GUARD.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    pub fn auth_status(&self, authenticated: bool) -> Result<AuthStatus, DomainError> {
-        let remote = self.settings.allow_remote()?;
-        Ok(AuthStatus {
-            remote,
-            authenticated: if remote { authenticated } else { true },
-        })
     }
 
     pub fn health(&self) -> HealthResponse {
@@ -312,11 +304,10 @@ impl AppService {
                 })?;
             self.persist_branch(base, item, &resolved_branch);
 
-            let (state, cfg) = {
+            let state = {
                 let _guard = Self::state_lock_guard(base);
-                (self.state.load_state(base), self.state.load_config(base))
+                self.state.load_state(base)
             };
-            let _ = cfg;
             let mode = zip_only;
             let selected_exists = Self::artifact_exists(item, mode);
             let other_exists = Self::artifact_exists(item, !mode);

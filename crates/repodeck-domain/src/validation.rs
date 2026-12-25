@@ -49,7 +49,7 @@ pub fn validate_branch(branch: &str) -> Result<(), DomainError> {
 
 /// Nome de repo local seguro: sem `/`, `..`, `*` ou absoluto.
 pub fn validate_name(name: &str) -> Result<(), DomainError> {
-    if name.is_empty() || !NAME_RE.is_match(name) || matches!(name, "." | "..") {
+    if name.is_empty() || name.starts_with('.') || !NAME_RE.is_match(name) {
         return Err(DomainError::BadRequest(format!("nome inválido: {name:?}")));
     }
     Ok(())
@@ -142,34 +142,6 @@ pub fn is_generated_backup_name(name: &str, repo_name: &str, zip_only: bool) -> 
         .unwrap_or(false)
 }
 
-/// Valida host HTTPS de download (parte sem DNS; DNS/redirect ficam no adapter).
-pub fn validate_https_download_url(raw: &str, what: &str) -> Result<String, DomainError> {
-    let parsed = Url::parse(raw)
-        .map_err(|_| DomainError::BadRequest(format!("{what} inválida (só https)")))?;
-    if parsed.scheme() != "https" {
-        return Err(DomainError::BadRequest(format!(
-            "{what} inválida (só https)"
-        )));
-    }
-    let host = parsed
-        .host_str()
-        .map(|h| h.to_ascii_lowercase())
-        .unwrap_or_default();
-    if host.is_empty() {
-        return Err(DomainError::BadRequest(format!(
-            "{what} inválida (só https)"
-        )));
-    }
-    if let Some(port) = parsed.port()
-        && port != 443
-    {
-        return Err(DomainError::BadRequest(format!(
-            "{what} com porta não permitida"
-        )));
-    }
-    Ok(host)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +190,7 @@ mod tests {
     fn names_and_backups() {
         assert!(validate_name("repo").is_ok());
         assert!(validate_name("../repo").is_err());
+        assert!(validate_name(".ghreposync").is_err());
         assert!(is_generated_backup_name(
             "repo.bak-20260101-000001",
             "repo",

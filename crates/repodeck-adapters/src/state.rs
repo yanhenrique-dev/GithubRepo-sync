@@ -296,6 +296,7 @@ impl StateStore for FsStateStore {
     fn save_mapping(&self, base: &Path, mapping: &Mapping) -> Result<(), DomainError> {
         let guard = self.lock_for(base);
         let _lock = guard.lock().unwrap_or_else(|e| e.into_inner());
+        let _file_lock = crate::locks::acquire(base, "state")?;
         let value =
             serde_json::to_value(mapping).map_err(|e| DomainError::Internal(e.to_string()))?;
         atomic_write_text(&base.join("repos.json"), &json_text(&value)?, true)
@@ -311,6 +312,7 @@ impl StateStore for FsStateStore {
     fn save_state(&self, base: &Path, state: &StateMap) -> Result<(), DomainError> {
         let guard = self.lock_for(base);
         let _lock = guard.lock().unwrap_or_else(|e| e.into_inner());
+        let _file_lock = crate::locks::acquire(base, "state")?;
         let value =
             serde_json::to_value(state).map_err(|e| DomainError::Internal(e.to_string()))?;
         atomic_write_text(&Self::state_file(base), &json_text(&value)?, true)
@@ -324,6 +326,7 @@ impl StateStore for FsStateStore {
     fn save_config(&self, base: &Path, config: &Config) -> Result<(), DomainError> {
         let guard = self.lock_for(base);
         let _lock = guard.lock().unwrap_or_else(|e| e.into_inner());
+        let _file_lock = crate::locks::acquire(base, "state")?;
         let value = serde_json::json!({"zip_only": config.zip_only, "backup": config.backup});
         atomic_write_text(&Self::config_file(base), &json_text(&value)?, true)
     }
@@ -339,6 +342,7 @@ impl StateStore for FsStateStore {
     ) -> Result<(), DomainError> {
         let guard = self.lock_for(base);
         let _lock = guard.lock().unwrap_or_else(|e| e.into_inner());
+        let _file_lock = crate::locks::acquire(base, "state")?;
         let mut state = self.load_state(base);
         f(&mut state);
         let value =
@@ -353,6 +357,7 @@ impl StateStore for FsStateStore {
     ) -> Result<(), DomainError> {
         let guard = self.lock_for(base);
         let _lock = guard.lock().unwrap_or_else(|e| e.into_inner());
+        let _file_lock = crate::locks::acquire(base, "state")?;
         let mut mapping = self.load_mapping(base);
         f(&mut mapping);
         let value =

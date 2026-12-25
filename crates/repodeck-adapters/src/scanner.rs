@@ -6,7 +6,7 @@ use repodeck_application::ports::{Discovery, StateStore};
 use repodeck_domain::errors::DomainError;
 use repodeck_domain::models::ScannedItem;
 use repodeck_domain::validation::{
-    is_backup_name, name_to_github, parse_github_url, strip_branch_suffix,
+    is_backup_name, name_to_github, parse_github_url, strip_branch_suffix, validate_name,
 };
 
 use crate::zipmeta::{explain_dir, explain_zip};
@@ -74,7 +74,7 @@ impl Discovery for FsDiscovery {
         names.extend(dirs.keys().cloned());
         names.extend(zips.keys().cloned());
         for name in mapping.keys() {
-            if !is_backup_name(name) {
+            if validate_name(name).is_ok() && !is_backup_name(name) {
                 names.insert(name.clone());
             }
         }

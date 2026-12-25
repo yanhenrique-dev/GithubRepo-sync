@@ -6,6 +6,11 @@ import pytest
 from core import settings
 
 _ENV_NAMES = (
+    "REPODECK_ALLOW_REMOTE",
+    "REPODECK_REMOTE_TOKEN",
+    "REPODECK_PORT",
+    "REPODECK_HOST",
+    "REPODECK_LOG_FILE",
     "GHREPOSYNC_ALLOW_REMOTE",
     "ALLDOWN_ALLOW_REMOTE",
     "GHREPOSYNC_REMOTE_TOKEN",
@@ -37,12 +42,18 @@ def test_allow_remote_default_e_valores(monkeypatch):
 
 
 def test_allow_remote_aceita_variavel_legada(monkeypatch):
+    monkeypatch.setenv("REPODECK_ALLOW_REMOTE", "1")
+    assert settings.allow_remote() is True
     monkeypatch.setenv("ALLDOWN_ALLOW_REMOTE", "1")
+    monkeypatch.delenv("REPODECK_ALLOW_REMOTE")
     assert settings.allow_remote() is True
 
 
 def test_app_port(monkeypatch):
     assert settings.app_port() == 8000
+    monkeypatch.setenv("REPODECK_PORT", "8123")
+    assert settings.app_port() == 8123
+    monkeypatch.delenv("REPODECK_PORT")
     monkeypatch.setenv("GHREPOSYNC_PORT", "8123")
     assert settings.app_port() == 8123
     monkeypatch.setenv("GHREPOSYNC_PORT", "abc")

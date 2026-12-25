@@ -26,9 +26,11 @@ def test_health_exige_token_no_modo_remoto(remote_env):
         assert denied.status_code == 401
         assert denied.headers.get("www-authenticate") == "Bearer"
 
-        via_header = client.get("/api/health", headers={"X-Ghreposync-Token": TOKEN})
+        via_header = client.get("/api/health", headers={"X-RepoDeck-Token": TOKEN})
         assert via_header.status_code == 200
         assert via_header.json()["service"] == "GithubRepo-sync"
+        via_legacy = client.get("/api/health", headers={"X-Ghreposync-Token": TOKEN})
+        assert via_legacy.status_code == 200
 
         via_bearer = client.get("/api/health", headers={"Authorization": f"Bearer {TOKEN}"})
         assert via_bearer.status_code == 200
@@ -49,7 +51,7 @@ def test_login_emite_cookie_novo_e_autoriza(remote_env):
         assert response.status_code == 200
         assert response.json() == {"ok": True}
         cookie = response.headers.get("set-cookie", "")
-        assert "ghreposync_remote=" in cookie
+        assert "repodeck_remote=" in cookie
         assert "HttpOnly" in cookie
         assert "SameSite=Strict" in cookie
 

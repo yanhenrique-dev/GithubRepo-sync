@@ -280,6 +280,15 @@ app:
     no_pending:
       pt-BR: Nenhuma atualização disponível nesta lista.
       en: No updates available in this list.
+    check_failed:
+      pt-BR: falha ao checar
+      en: check failed
+    no_suggestions:
+      pt-BR: Nenhuma sugestão encontrada.
+      en: No suggestions found.
+    settings_saved:
+      pt-BR: Preferência salva.
+      en: Preference saved.
     batch_done:
       pt-BR: repositórios atualizados
       en: repositories updated

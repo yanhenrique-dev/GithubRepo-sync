@@ -56,6 +56,11 @@ impl SettingsStore for CliSettings {
     }
     fn port(&self) -> Result<u16, repodeck_domain::errors::DomainError> {
         match self.port_override {
+            Some(port) if !(1024..=65535).contains(&port) => {
+                Err(repodeck_domain::errors::DomainError::BadRequest(format!(
+                    "Porta fora de 1024-65535: {port}"
+                )))
+            }
             Some(port) => Ok(port),
             None => self.inner.port(),
         }
@@ -93,9 +98,7 @@ async fn main() {
         .env_file
         .clone()
         .unwrap_or_else(FsSettings::default_path);
-    if args.env_file.is_none() {
-        let _ = dotenvy::dotenv();
-    }
+    let _ = dotenvy::from_path(&env_path);
     let settings: Arc<dyn SettingsStore> = Arc::new(CliSettings {
         inner: FsSettings::new(env_path),
         host_override: args.host,
