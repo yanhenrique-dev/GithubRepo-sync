@@ -3,7 +3,7 @@ permissions:
   contents: read
 on:
   push:
-    branches: [rewrite/rust-gpui]
+    branches: [master, rewrite/rust-gpui]
   pull_request:
     branches: [master]
 

@@ -10,7 +10,7 @@ use ghs_adapters::state::FsStateStore;
 use ghs_adapters::updater::FsArtifactUpdater;
 use ghs_application::ports::SettingsStore;
 use ghs_application::{AppService, LogBus, ProgressBus};
-use ghs_server::{ServerState, build_router};
+use ghs_server::{ServerState, bind_addr, build_router};
 use tokio::net::TcpListener;
 
 #[derive(Parser, Debug)]
@@ -157,7 +157,7 @@ async fn main() {
     ));
     let server_state = Arc::new(ServerState::new(service, settings));
     let router = build_router(server_state);
-    let bind_addr = format!("{host}:{port}");
+    let bind_addr = bind_addr(&host, port);
     let listener = match TcpListener::bind(&bind_addr).await {
         Ok(listener) => listener,
         Err(err) => {

@@ -34,10 +34,10 @@ Legenda: ✅ implementado e coberto por teste Rust · 🟡 parcial · ⬜ penden
 | Testes de domínio/validação/modelos | Python | 7 ✅ |
 | Testes de settings/state/zipmeta/scanner/github/updater | Python | 24 ✅ |
 | Testes de progresso/aplicação (inclui broadcast de fim/fase) | Python | 2 ✅ |
-| Testes de API HTTP/auth/contrato | Python | 6 ✅ |
+| Testes de API HTTP/auth/contrato | Python | 7 ✅ |
 | Testes de view-model/i18n/prefs/shortcuts/token/batch + titlebar headless do desktop | JS | 12 ✅ |
 | Testes de bandeja SNI e instância única | — | 2 ✅ |
-| Total | 201 Python + 54 JS | **53 Rust** |
+| Total | 201 Python + 54 JS | **54 Rust** |
 
 ## Frontend GPUI Kit 1.1.0
 
